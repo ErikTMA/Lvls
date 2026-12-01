@@ -140,8 +140,9 @@ end
 -- What the fights say (Engine/Difficulty), kept until a fight is recorded.
 local model
 function ns.DifficultyModel()
-  if not model and ns.cdb then model = ns.Difficulty.Model(ns.cdb.fights, ns.lastModel) end
-  return model or ns.Difficulty.Model({})
+  local style = ns.Difficulty.Style(ns.char and ns.char.class)
+  if not model and ns.cdb then model = ns.Difficulty.Model(ns.cdb.fights, ns.lastModel, style) end
+  return model or ns.Difficulty.Model({}, nil, style)
 end
 ns.Events.On("LVLS_FIGHT", function()
   local before = model and model.above
@@ -346,6 +347,11 @@ local function plan(ds, forced)
     -- what the fights say: how far above your level, how long a kill takes, grind steps
     maxAbove = dm.above,
     killSeconds = dm.killSecs,
+    style = ns.Difficulty.Style(char.class),
+    -- per mob and level difference: your fights, else the hit table and the mob's level
+    killTime = function(ml, lvl, name, health)
+      return ns.Difficulty.KillTime(dm, ml, lvl, name, ns.Difficulty.Style(char.class), health)
+    end,
     grind = ns.db.settings.suggestGrind,
     classQuests = ns.db.settings.classQuests,
     groupMargin = elite and 3 or 0,
@@ -1040,7 +1046,12 @@ commands.fights = function(arg)
   if m.elite.n > 0 then ns.Log("info", ("  elites and rares: %d fights, strain %.2f"):format(m.elite.n, m.elite.strain)) end
   ns.Log("info", ("quests up to %+d levels%s; a kill takes %s"):format(m.above,
     m.above < ns.Difficulty.DEFAULT_ABOVE and " (lowered by hard fights)" or "",
-    m.killSecs and (math.floor(m.killSecs + 0.5) .. " s") or "about 15 s (not enough fights yet)"))
+    m.killSecs and (math.floor(m.killSecs + 0.5) .. " s") or
+      ("about %d s (not enough fights yet)"):format(ns.Difficulty.FIGHT_SECS + ns.Difficulty.WALK_SECS)))
+  local D, lvl, style = ns.Difficulty, ns.char and ns.char.level or 1, ns.Difficulty.Style(ns.char and ns.char.class)
+  local parts = {}
+  for d = -2, 4 do parts[#parts + 1] = ("%+d: %d s"):format(d, math.floor(D.KillTime(m, lvl + d, lvl, nil, style) + 0.5)) end
+  ns.Log("info", "a kill by mob level (walk and rest included): " .. table.concat(parts, ", "))
 end
 
 -- Group sync -------------------------------------------------------------------

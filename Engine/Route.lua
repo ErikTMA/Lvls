@@ -72,9 +72,15 @@ R.DEFAULTS = {
   steps = 40,          -- route length
   logSize = 20,        -- quest log slots (Core/Init passes the client's: 40 on forever)
   speed = 7,           -- yards per second on foot
-  killSeconds = 15,    -- per kill, including the walk between mobs
+  killSeconds = 30,    -- per kill of a mob your level, the walk to the next and the rest included
+                       --   (Engine/Difficulty D.FIGHT_SECS + D.WALK_SECS; Core/Init passes what your
+                       --   fights say, and opts.killTime per mob and level difference)
   objectSeconds = 15,  -- per object used / looted
-  maxWork = 1200,      -- seconds of killing / looting: longer quests are not picked up (grinds)
+  maxWork = nil,       -- seconds of killing / looting: longer quests are not picked up (grinds);
+                       --   nil: maxWorkKills kills of a mob your level (killSeconds)
+  maxWorkKills = 80,
+  style = nil,         -- how you deal damage: "melee" / "ranged" / "spell" (Engine/Difficulty D.Style)
+  killTime = nil,      -- function(mobLevel, level, mobName, health) -> seconds a kill takes (D.KillTime), or nil
   maxSecs = 600,       -- travel seconds; farther actions are left for later
   travelAbove = 90,    -- walks longer than this many seconds ask opts.travel (flights, boats)
   maxAbove = 3,        -- quest level at most this far above the character (mobs too hard)
@@ -159,22 +165,57 @@ function R.ObjectiveXP(ds, q, i, level)
   return 0
 end
 
--- Work seconds for one objective (qty / drop chance kills, objects, purchases).
-local function workSeconds(o, spots, opts)
+-- Seconds one kill of a mob takes at a level: opts.killTime (Engine/Difficulty
+-- D.KillTime: learned from your fights, per mob and per level difference) when it
+-- knows, else killSeconds made longer per level the mob is above you (R.Hardness).
+-- Misses, dodges, glancing blows, resists, more health and more rest make a mob three
+-- levels up take twice as long or more; counted only where the work was placed, the
+-- route took a third of its quests three levels up as if they were as quick as the
+-- rest (headless runs to 60, 2026-12-01).
+local function mobLevel(ds, id)
+  local n = ds and id and ds.npcs[id]
+  local lv = n and n.lv
+  if lv and lv[1] then return (lv[1] + (lv[2] or lv[1])) / 2, n end
+  return nil, n
+end
+local function killSecs(opts, ds, id, ml, level)
+  local n
+  if id then ml, n = mobLevel(ds, id) end
+  local health = id and ns.MobHealth and ns.MobHealth[id] -- Forever's own (Data/forever/MobStats.lua)
+  if opts.killTime then
+    local s = opts.killTime(ml, level, n and n.n, health)
+    if s then return s end
+  end
+  return (opts.killSeconds or R.DEFAULTS.killSeconds) * R.Hardness(ml, level, opts.style, health)
+end
+
+-- Work seconds for one objective (qty / drop chance kills, objects, purchases), at a
+-- level (nil: every kill killSeconds).
+local function workSeconds(o, spots, opts, ds, level)
   local qty = o.qty or 1
-  if o.t == "kill" then return qty * opts.killSeconds end
+  if o.t == "kill" then return qty * (level and killSecs(opts, ds, o.id, nil, level) or opts.killSeconds) end
   if o.t == "object" then return qty * opts.objectSeconds end
   if o.t == "item" then
-    local best = 0
-    local vendor = false
+    -- the quickest source: an object or a vendor, else the mob with the best chance per
+    -- second of killing it
+    local best, vendor, seen = nil, false, {}
     for _, s in ipairs(spots) do
       if s.vendor then vendor = true end
-      if s.pct and s.pct > best then best = s.pct end
-      if s.kind == "o" and (not s.pct or s.pct == 0) then best = math.max(best, 100) end
+      local key = (s.kind or "?") .. ":" .. tostring(s.id)
+      if not seen[key] then
+        seen[key] = true
+        local pct = s.pct
+        local per
+        if s.kind == "o" and (not pct or pct == 0) then pct = 100 end
+        if pct and pct > 0 then
+          local one = (s.kind == "n" and level) and killSecs(opts, ds, s.id, nil, level) or opts.killSeconds
+          per = one * 100 / pct
+        end
+        if per and (not best or per < best) then best = per end
+      end
     end
-    if vendor and best == 0 then return 10 end
-    if best <= 0 then best = 30 end
-    return qty * opts.killSeconds * 100 / best
+    if vendor and not best then return 10 end
+    return qty * (best or opts.killSeconds * 100 / 30)
   end
   return 60
 end
@@ -237,20 +278,18 @@ local function objectiveTargets(ds, o, spots)
   return targets
 end
 
--- How much longer a kill takes per level the mob is above you (and shorter below,
--- down to HARD_MIN): 1.3 a level, so mobs four above take about three times as long.
-R.HARD_PER_LEVEL = 1.3
-R.HARD_MIN, R.HARD_MAX = 0.7, 5
-function R.Hardness(mobLevel, level)
+-- How much longer a fight with a mob takes than with one of your level: the classic
+-- server's hit table and the typical mob of each level (Engine/Difficulty D.Factor;
+-- `style` melee / ranged / spell, D.Style of your class).
+function R.Hardness(mobLevel, level, style, health)
   if not mobLevel or not level then return 1 end
-  local f = R.HARD_PER_LEVEL ^ (mobLevel - level)
-  return math.max(R.HARD_MIN, math.min(R.HARD_MAX, f))
+  return (ns.Difficulty.Factor(mobLevel, level, style, health))
 end
 
 -- Seconds of killing an area takes at a level (0 without the numbers).
 local function killCost(o, t, level)
   if not level or not t.kills then return 0 end
-  return t.kills * (o.killSeconds or R.DEFAULTS.killSeconds) * R.Hardness(t.lvl, level)
+  return t.kills * killSecs(o, nil, nil, t.lvl, level)
 end
 
 -- A quest started by an item that drops in the open world: where to loot it and the
@@ -377,7 +416,7 @@ function R.WorkTarget(ds, q, i, geo, from, opts)
   if #spots == 0 then return nil end
   local oo = { speed = opts and opts.speed or R.DEFAULTS.speed,
     respawnSecs = opts and opts.respawnSecs or R.DEFAULTS.respawnSecs,
-    killSeconds = opts and opts.killSeconds or R.DEFAULTS.killSeconds }
+    killSeconds = opts and opts.killSeconds or R.DEFAULTS.killSeconds, killTime = opts and opts.killTime }
   local targets = objectiveTargets(ds, o, spots)
   return bestTarget(oo, geo, from, targets, opts and opts.level) or targets[1]
 end
@@ -1080,7 +1119,7 @@ local function planOnce(ds, char, geo, o)
       for i in ipairs(q.obj or {}) do
         local ob = s.objs[i]
         if ob and ob.targets then
-          workSecs[q.id] = workSecs[q.id] + workSeconds(q.obj[i], ob.spots, o)
+          workSecs[q.id] = workSecs[q.id] + workSeconds(q.obj[i], ob.spots, o, ds, st.level)
           local tgt, d = bestTarget(o, geo, here, ob.targets, st.level)
           if not entry and not across and d == math.huge then shapes[q.id] = false; return false end
           here = tgt or here
@@ -1414,7 +1453,7 @@ local function planOnce(ds, char, geo, o)
                 local tgt, _, secs = reachSpot(o, geo, pos, so.targets, busy(), st.level)
                 if secs < math.huge then
                   offer({ kind = "do", quest = qid, index = i, spot = tgt },
-                    secs, workSeconds(ob, so.spots, o) + (tgt.rounds or 0) * o.respawnSecs)
+                    secs, workSeconds(ob, so.spots, o, ds, st.level) + (tgt.rounds or 0) * o.respawnSecs)
                 end
               end
             end
@@ -1597,6 +1636,7 @@ function R.Plan(ds, char, geo, opts)
   local o = {}
   for k, v in pairs(R.DEFAULTS) do o[k] = v end
   for k, v in pairs(opts or {}) do o[k] = v end
+  o.maxWork = o.maxWork or o.maxWorkKills * o.killSeconds
   local steps, why = planOnce(ds, char, geo, o)
   if #steps > 0 or why or o.focus then return steps, why end
   local tries = {
@@ -1660,9 +1700,9 @@ function R.Why(ds, char, qid)
     local work = 0
     for i, ob in ipairs(q.obj or {}) do
       local so = s.objs[i]
-      if so and so.spots then work = work + workSeconds(ob, so.spots, R.DEFAULTS) end
+      if so and so.spots then work = work + workSeconds(ob, so.spots, R.DEFAULTS, ds, char.level) end
     end
-    if work > R.DEFAULTS.maxWork then
+    if work > R.DEFAULTS.maxWorkKills * R.DEFAULTS.killSeconds then
       return ("plannable, but about %d minutes of killing or looting: picked up only when nothing else is left (maxWork)"):format(math.floor(work / 60 + 0.5))
     end
   end

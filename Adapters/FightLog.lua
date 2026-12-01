@@ -48,13 +48,14 @@ local function target()
   local cls = UnitClassification and UnitClassification("target") or "normal"
   local name = UnitName and ns.Util.plain(UnitName("target")) or "?"
   if type(name) ~= "string" then name = "?" end -- secret: one key for every such mob
-  return { key = name .. ":" .. level, level = level, cls = cls }
+  return { key = name .. ":" .. level, level = level, cls = cls, name = name ~= "?" and name or nil }
 end
 
 local function addTarget(t)
   if not fight or not t or fight.seen[t.key] then return end
   fight.seen[t.key] = true
   fight.n = fight.n + 1
+  fight.name = fight.n == 1 and t.name or nil -- one mob: its own kill time (Engine/Difficulty byName)
   -- the fight is as hard as its hardest mob
   if not fight.ml or t.level > fight.ml then fight.ml = t.level end
   if t.cls ~= "normal" and t.cls ~= "minus" and t.cls ~= "trivial" then fight.cls = t.cls end
@@ -89,7 +90,7 @@ function FL.Stop()
   if dur < FL.MIN_SECS and not f.died then return nil end
   local hp1 = FL.Health()
   local rec = { t = time and time() or 0, lvl = f.lvl, ml = f.ml, cls = f.cls, n = f.n, dur = math.floor(dur * 10 + 0.5) / 10,
-    hp0 = f.hp0, hp1 = hp1, died = f.died or nil }
+    hp0 = f.hp0, hp1 = hp1, died = f.died or nil, name = f.n == 1 and f.name or nil }
   if hp1 and hp1 >= FL.REST_DONE then rec.rest = 0 end
   local list = ns.cdb.fights
   list[#list + 1] = rec
