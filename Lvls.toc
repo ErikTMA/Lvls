@@ -3,7 +3,7 @@
 ## Notes: A leveling route computed for your character: step by step, with an arrow, on the map and minimap.
 ## Category: Quests
 ## Author: Erik Andersen
-## Version: 0.19.0
+## Version: 0.20.0-beta.1
 ## SavedVariables: LvlsDB
 ## SavedVariablesPerCharacter: LvlsCharDB
 ## OptionalDeps: QuestieDB
@@ -64,6 +64,7 @@ Engine/Talents.lua
 Engine/Grey.lua
 Engine/Gather.lua
 Engine/Buffs.lua
+Engine/Presence.lua
 
 # Adapters (game and third-party APIs, feature detected)
 Adapters/Game.lua
@@ -78,6 +79,7 @@ Adapters/Training.lua
 Adapters/Talents.lua
 Adapters/Gather.lua
 Adapters/Buffs.lua
+Adapters/Presence.lua
 
 # UI
 UI/Style.lua
