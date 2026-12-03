@@ -38,7 +38,6 @@ ns.DEFAULT_SETTINGS = {
   farGrey = false,       -- offer to abandon grey quests this far away (UI/Abandon.lua)
   farGreyMinutes = 10,
   gather = true,         -- keep what you see to share (Engine/Gather.lua, /lvls share)
-  detectGiver = true,    -- at a talk step's npc that is not there, go on without its quests (Engine/Presence.lua)
 }
 
 function ns.InitDB(db)
@@ -285,39 +284,6 @@ function ns.TalkedTo(kind, id, offered)
     miss(ds, gone, st.title, "is not offered here")
     ns.Refresh(true)
   end
-end
-
--- The talk step's npc is not where it should stand (Engine/Presence: you waited at
--- its spot and it never showed): its quests to pick up are missed, the route goes
--- on. Kept by npc (ns.goneBy) so they come back if it shows up after all.
-ns.goneBy = {}
-function ns.GiverGone(st, npcId)
-  local ds = ns.ActiveDataset()
-  if not ds or not st or ns.goneBy[npcId] then return end
-  ns.Refresh()
-  local open = ns.Steps.OpenAccepts(st, "n", npcId) or {}
-  local rec = ds.npcs[npcId]
-  local who = rec and rec.n or ("npc " .. npcId)
-  ns.goneBy[npcId] = open
-  if #open == 0 then
-    ns.Log("info", ("%s is not here (another phase or zone?): talk to it when you find it"):format(who))
-    return
-  end
-  miss(ds, open, st.title, "can not be picked up: " .. who .. " is not here (another phase or zone?)")
-  ns.Refresh(true)
-end
-
--- An npc taken for gone shows up after all: its quests are planned again.
-function ns.GiverBack(npcId)
-  local open = ns.goneBy[npcId]
-  if not open then return end
-  ns.goneBy[npcId] = nil
-  if #open == 0 then return end
-  local ds = ns.ActiveDataset()
-  local rec = ds and ds.npcs[npcId]
-  for _, qid in ipairs(open) do ns.missed[qid] = nil end
-  ns.Log("info", ("%s is here after all: planning its quests again"):format(rec and rec.n or ("npc " .. npcId)))
-  ns.Refresh(true)
 end
 
 -- The quest log is the one the last plan was made for: no quest taken, handed in,
@@ -668,7 +634,20 @@ local function onAddonLoaded()
   if LvlsDB.settings.debug then ns.logLevel = LEVELS.debug end
 end
 
+-- 0.20.0-beta.1 switched friendly npc nameplates on near quest npcs and kept what
+-- they were in LvlsDB.plateCVars until it put them back: put back what is left.
+local function restorePlates()
+  local saved = ns.db and ns.db.plateCVars
+  if type(saved) ~= "table" then return end
+  local set = C_CVar and C_CVar.SetCVar or SetCVar
+  for k, v in pairs(saved) do
+    if type(set) == "function" and type(k) == "string" and v ~= nil then pcall(set, k, v) end
+  end
+  ns.db.plateCVars = nil
+end
+
 local function onLogin()
+  restorePlates()
   local ok, why = ns.QuestieDB.Connect()
   ns.questiedb = ok
   if not ok then
@@ -1273,8 +1252,7 @@ end
 local TOGGLES = { accept = "autoAccept", deliver = "autoDeliver", reward = "autoReward", gold = "rewardGold", flight = "skipFlightGossip",
   equip = "autoEquip", bind = "autoEquipBind", junk = "autoSellJunk", repair = "autoRepair", zone = "zoneFirst", classquests = "classQuests", trainsteps = "trainSteps",
   grind = "suggestGrind", learn = "learnFights", groupsync = "groupSync", asksync = "askSync", map = "worldMap", mapline = "mapRoute", minimap = "minimap", miniroute = "minimapRoute", button = "minimapButton", objectives = "objectives", arrow = "arrow", low = "showLow",
-  trivial = "showTrivial", dungeon = "showDungeon", repeatable = "showRepeatable", growup = "viewerGrowUp",
-  giver = "detectGiver" }
+  trivial = "showTrivial", dungeon = "showDungeon", repeatable = "showRepeatable", growup = "viewerGrowUp" }
 for cmd, key in pairs(TOGGLES) do
   commands[cmd] = function()
     ns.db.settings[key] = not ns.db.settings[key]
@@ -1404,7 +1382,7 @@ end
 commands.tour = function() ns.Tour.Start(true) end
 
 commands.help = function()
-  ns.Log("info", "/lvls [show|settings|guide [dungeon|class [name]|zone [name]|buff|off]|sync [name|follow name|off]|groupsync|asksync|classquests|train|trainsteps|fights [reset]|grind|learn|route|next|skip [quest]|unskip <quest|training|buffs|all>|abandon [far [minutes|off]]|why <quest>|zone|accept|deliver|reward|gold|equip|bind|junk|repair|quality <1-4>|weights [lvls|scale]|spec [auto|name]|talents [off|next]|gear|nearby|travel|record|note [text|clear]|status|items [lock|unlock|reset]|arrow|walk [0-4]|map|minimap|miniroute|button|objectives|low|trivial|dungeon|repeatable|growup|giver|share|tour|debug|help]")
+  ns.Log("info", "/lvls [show|settings|guide [dungeon|class [name]|zone [name]|buff|off]|sync [name|follow name|off]|groupsync|asksync|classquests|train|trainsteps|fights [reset]|grind|learn|route|next|skip [quest]|unskip <quest|training|buffs|all>|abandon [far [minutes|off]]|why <quest>|zone|accept|deliver|reward|gold|equip|bind|junk|repair|quality <1-4>|weights [lvls|scale]|spec [auto|name]|talents [off|next]|gear|nearby|travel|record|note [text|clear]|status|items [lock|unlock|reset]|arrow|walk [0-4]|map|minimap|miniroute|button|objectives|low|trivial|dungeon|repeatable|growup|share|tour|debug|help]")
 end
 
 local function slash(input)
