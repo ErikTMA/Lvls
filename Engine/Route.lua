@@ -53,6 +53,7 @@
 -- on when the quests that are left are worth less than the walk.
 local _, ns = ...
 local R = ns:NewModule("Route")
+local NONE = {}
 local G = ns.Geo
 
 -- Experience to the next level, classic table (unverified for forever; the Game
@@ -1241,9 +1242,21 @@ local function planOnce(ds, char, geo, o)
   -- route would pick up itself, or one in the log (until it is handed in). An
   -- earlier one not worth it (grey, too high, too long, skipped, not on the map)
   -- holds nothing: the later quest is taken and the earlier one is left out.
+  -- A breadcrumb to it (QuestieDB breadcrumbForQuestId) is held to like an earlier
+  -- quest: taking the quest shuts the breadcrumb off, one in the log can no longer be
+  -- handed in (Vital Supplies once Supplies for Nethergarde is taken).
   local function aboveFor(q) return q.kind == "group" and (o.maxAbove - o.groupMargin) or o.maxAbove end
+  local crumbs = ns.Dungeons and ns.Dungeons.Breadcrumbs(ds, char) or {}
+  local function before(q)
+    local c = crumbs[q.id]
+    if not c then return q.earlier or NONE end
+    local out = {}
+    for _, e in ipairs(q.earlier or NONE) do out[#out + 1] = e end
+    for _, e in ipairs(c) do out[#out + 1] = e end
+    return out
+  end
   local function held(q)
-    for _, e in ipairs(q.earlier or {}) do
+    for _, e in ipairs(before(q)) do
       local eq = ds.quests[e]
       if eq and not sim.completed[e] and not (o.skip and o.skip[e]) and not (o.focus and not o.focus[e]) then
         if sim.active[e] then
