@@ -176,16 +176,20 @@ function QD.Patch(ds)
       if l and l > 0 and l ~= q.l then q.l, touched = l, true end
       if r and r > 0 and r ~= q.r then q.r, touched = r, true end
       if not q.rep and QD.Info(qid).repeatable then q.rep, touched = "repeatable", true end
-      if not q.sn and not q.so then
-        local sb = get(Q, qid, "startedBy")
-        if type(sb) == "table" then
-          local sn, so = {}, {}
-          for _, n in ipairs(list(sb[1]) or {}) do if adopt(ds, "n", n) then sn[#sn + 1] = n end end
-          for _, o in ipairs(list(sb[2]) or {}) do if adopt(ds, "o", o) then so[#so + 1] = o end end
-          if #sn > 0 then q.sn, touched = sn, true end
-          if #so > 0 then q.so, touched = so, true end
-        end
+      -- who gives it and who takes it, where the dump has nobody: Forever's new zones
+      -- (Riverglades: 139 of 171 quests without a turn-in in the dump of 2026-11-10)
+      local function who(key, nk, ok)
+        if q[nk] or q[ok] then return end
+        local by = get(Q, qid, key)
+        if type(by) ~= "table" then return end
+        local ns_, os_ = {}, {}
+        for _, n in ipairs(list(by[1]) or {}) do if adopt(ds, "n", n) then ns_[#ns_ + 1] = n end end
+        for _, o in ipairs(list(by[2]) or {}) do if adopt(ds, "o", o) then os_[#os_ + 1] = o end end
+        if #ns_ > 0 then q[nk], touched = ns_, true end
+        if #os_ > 0 then q[ok], touched = os_, true end
       end
+      who("startedBy", "sn", "so")
+      who("finishedBy", "en", "eo")
       if touched then changed = changed + 1 end
     end
   end
