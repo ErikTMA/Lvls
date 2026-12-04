@@ -104,14 +104,29 @@ local function named(ds, l, out)
   if l.item then out[#out + 1] = { "i", l.item } end
 end
 
+-- A talk step that picks up an escort: its npc may be out on someone else's run
+-- (it does not stand there or offers nothing): wait for it to come back. nil otherwise.
+function N.EscortWait(ds, st)
+  if not st or st.kind ~= "talk" then return nil end
+  for _, l in ipairs(st.lines or NONE) do
+    if l.escort and l.kind == "accept" and not l.done then
+      local rec = st.spot and ds and (st.spot.kind == "o" and ds.objects or ds.npcs)[st.spot.id]
+      return ("Not here? %s is out on an escort: wait for the respawn"):format(rec and rec.n or "The npc")
+    end
+  end
+  return nil
+end
+
 -- The note lines of a step: the written note on its spot first, then the best voted
 -- comment notes on its spot, its quests and their open objectives (lines done, only
 -- "also here" or turn-ins are not work still to do), at most N.STEP_MAX, none twice.
 function N.ForStep(ds, st)
   local out, seen = {}, {}
   if not st then return out end
+  local wait = N.EscortWait(ds, st)
+  if wait then out[1] = wait; seen[wait] = true end
   local written = N.ForSpot(st.spot)
-  if written then out[1] = written; seen[written] = true end
+  if written then out[#out + 1] = written; seen[written] = true end
   local about = {}
   if st.spot and (st.spot.kind == "n" or st.spot.kind == "o") then about[1] = { st.spot.kind, st.spot.id } end
   for _, l in ipairs(st.lines or NONE) do

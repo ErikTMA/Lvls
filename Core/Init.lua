@@ -27,6 +27,7 @@ ns.DEFAULT_SETTINGS = {
   autoEquip = false, autoEquipBind = false, equipMaxQuality = 2,
   autoSellJunk = true, autoRepair = true, -- at a vendor: sell grey items, then repair with your own money
   classQuests = true,    -- class quests in the leveling route (Engine/Route), marked with the class
+  avoidElite = true,     -- no elite (group) quests picked up in the leveling route (Engine/Route)
   trainSteps = true,     -- go to your class trainer when spells wait there (Engine/Training)
   learnFights = true,    -- record fights (Adapters/FightLog) to learn what is hard for you
   groupSync = true,      -- tell group members with Lvls! your quest state (Adapters/GroupSync)
@@ -354,6 +355,7 @@ local function plan(ds, forced)
     end,
     grind = ns.db.settings.suggestGrind,
     classQuests = ns.db.settings.classQuests,
+    avoidElite = ns.db.settings.avoidElite,
     groupMargin = elite and 3 or 0,
     training = ns.db.settings.trainSteps and char.training and {
       afford = char.training.afford, trainers = ns.Training.Trainers(ds, char.class, char.faction,
@@ -859,7 +861,7 @@ commands.why = function(arg)
   if (arg or "") == "" or #found == 0 then ns.Log("info", "/lvls why <quest name or id>") return end
   for i, qid in ipairs(found) do
     if i > 5 then ns.Log("info", ("... and %d more"):format(#found - 5)) break end
-    ns.Log("info", ("%s (%d): %s"):format(ds.quests[qid].n, qid, ns.Route.Why(ds, ns.char, qid)))
+    ns.Log("info", ("%s (%d): %s"):format(ds.quests[qid].n, qid, ns.Route.Why(ds, ns.char, qid, ns.db.settings)))
   end
 end
 

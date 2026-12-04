@@ -30,6 +30,23 @@ function Q.SharedGivers(ds, q)
   return g
 end
 
+-- An escort (or a defence that starts with the giver): an event objective that has
+-- you take an npc somewhere or keep one alive ("Escort Corporal Keeshan back to
+-- Redridge", "Protect Kinelory", "Lead Tooga to Torta", "Help Volcor escape the
+-- cave"). It starts the moment the quest is taken, so it is done right then, and
+-- its npc may be out on someone else's run: gone until it respawns.
+-- Returns the objective's index, or nil.
+Q.ESCORT_WORDS = { Escort = true, Protect = true, Lead = true, Help = true, Accompany = true, Guide = true }
+function Q.IsEscort(o)
+  return o and o.t == "event" and o.text and Q.ESCORT_WORDS[o.text:match("^(%a+)%s") or ""] or false
+end
+function Q.EscortIndex(q)
+  for i, o in ipairs(q and q.obj or {}) do
+    if Q.IsEscort(o) then return i end
+  end
+  return nil
+end
+
 function Q.TurnIns(ds, q, onMap)
   return addSpots(addSpots({}, ds, "n", q.en, onMap), ds, "o", q.eo, onMap)
 end

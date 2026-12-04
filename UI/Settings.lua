@@ -29,6 +29,7 @@ S.ITEMS = {
   { guide = true, name = "Guide", tip = "A dungeon: every quest for it and the chains leading to them, ending at its entrance. A class quest chain: its quests in reach. Also in the viewer's Guides menu and /lvls guide." },
   { key = "trainSteps", name = "Train in the route", tip = "When spells, forms or new ranks wait at your class trainer, the route goes there: on the way when you pass one, a trip of its own once enough waits. Lvls! learns what your trainer teaches the first time you open its window.", refresh = true },
   { key = "classQuests", name = "Class quests in the route", tip = "The leveling route takes your class quests (spells, forms, pets, weapons) as they become possible, in their order, marked with your class. The Guides menu does a whole chain at once.", refresh = true },
+  { key = "avoidElite", name = "Avoid elite quests", tip = "The leveling route picks up no elite quests (made for a group). Ones already in your log are still done and handed in, and a dungeon guide still takes them. Off: elite quests are taken when your fights say you can handle them.", refresh = true },
   { key = "zoneFirst", name = "Finish the zone first", tip = "Zone by zone: everything left in this zone (quests to pick up, work, hand-ins) comes first. Then the next zone is chosen by everything there, deliveries in your log included, so they are made when the route goes there anyway. Off: the route goes wherever the next quest is worth the most.", refresh = true },
   { page = "Quests" },
   { header = "At the npc" },

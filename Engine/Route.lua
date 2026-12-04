@@ -110,6 +110,7 @@ R.DEFAULTS = {
                        --   count their experience (it loses 20% a level from 6 below, then goes grey)
   unlockShare = 0.5,   -- a hand-in counts this share of the experience of what it opens (halved per step, 3 deep)
   classQuests = true,  -- class quests in the route (their order kept, farther trips allowed)
+  avoidElite = false,  -- no elite (group) quests picked up (the log's are still done; a guide takes them)
   classWeight = 2,     -- a class quest counts this much more than its experience (spells, forms, pets)
   classMaxSecs = 1800, -- travel seconds a class quest may be away (instead of maxSecs)
   training = nil,      -- { afford = points (Engine/Training), trainers = { spot, ... } }
@@ -218,8 +219,11 @@ local function workSeconds(o, spots, opts, ds, level)
     if vendor and not best then return 10 end
     return qty * (best or opts.killSeconds * 100 / 30)
   end
+  if ns.Quests.IsEscort(o) then return R.ESCORT_SECS end
   return 60
 end
+
+R.ESCORT_SECS = 300 -- an escort: the walk with the npc and the ambushes on the way
 
 -- What one spawn of an objective gives towards it: a kill or an object 1, a drop its
 -- chance (30% when unknown), a vendor all of it.
@@ -363,7 +367,9 @@ local function shape(ds, q, dungeon, bagStart, pos, opens, entry, opts)
     elseif o.t == "faction" or o.t == "spell" then
       why = ("objective %d needs %s"):format(i, o.t == "faction" and "reputation" or "a spell")
     else
-      local spots = ns.Quests.ObjectiveSpots(ds, q, i)
+      -- an escort starts at its npc (the giver): that is where it is done from
+      local spots = ns.Quests.IsEscort(o) and ns.Quests.Givers(ds, q) or {}
+      if #spots == 0 then spots = ns.Quests.ObjectiveSpots(ds, q, i) end
       if #spots > 0 then
         objs[i] = { targets = objectiveTargets(ds, o, spots), spots = spots }
       else
@@ -412,7 +418,8 @@ end
 function R.WorkTarget(ds, q, i, geo, from, opts)
   local o = q.obj and q.obj[i]
   if not o or not from then return nil end
-  local spots = ns.Quests.ObjectiveSpots(ds, q, i, from.map)
+  local spots = ns.Quests.IsEscort(o) and ns.Quests.Givers(ds, q) or {}
+  if #spots == 0 then spots = ns.Quests.ObjectiveSpots(ds, q, i, from.map) end
   if #spots == 0 then spots = ns.Quests.ObjectiveSpots(ds, q, i) end
   if #spots == 0 then return nil end
   local oo = { speed = opts and opts.speed or R.DEFAULTS.speed,
@@ -802,7 +809,7 @@ local function reorder(steps, ctx)
       u.members[#u.members + 1] = s
     else
       units[#units + 1] = { members = { s }, spot = s.spot,
-        fixed = s.kind == "grind" or s.kind == "train" or s.port ~= nil or not s.spot or s.committed }
+        fixed = s.kind == "grind" or s.kind == "train" or s.port ~= nil or not s.spot or s.committed or s.hold }
     end
   end
   if #units < 2 then return steps end
@@ -1191,7 +1198,8 @@ local function planOnce(ds, char, geo, o)
           seen[f] = true
           local fq = ds.quests[f]
           if fq and not sim.completed[f] and not sim.active[f] and not A.Fixed(fq, sim)
-            and (not fq.l or fq.l <= st.level + o.maxAbove + 2) and not out(f) and consider(fq) then
+            and (not fq.l or fq.l <= st.level + o.maxAbove + 2) and not out(f) and not (o.avoidElite and fq.kind == "group")
+            and consider(fq) then
             total = total + share * gain(f)
             walk(f, depth + 1, share / 2)
           end
@@ -1229,6 +1237,7 @@ local function planOnce(ds, char, geo, o)
     -- the data does not say; in the log they are still handed in
     local normal = not q.rep and not q.inst and q.kind ~= "dungeon" and q.kind ~= "raid"
       and q.kind ~= "pvp" and q.sort ~= R.EVENT_SORT and (not q.r or q.r <= char.level + 10)
+      and not (o.avoidElite and q.kind == "group")
     if (q.sn or q.so or bagStarts[qid] or (not q.inst and ns.Quests.StartItem(ds, q))) and not out(qid) and (o.focus and o.focus[qid] or (not o.focus and normal)) then
       pool[#pool + 1] = q
     end
@@ -1282,6 +1291,16 @@ local function planOnce(ds, char, geo, o)
   end
 
   local commit = o.commit and #o.commit > 0 and o.commit or nil
+  -- escorts: one taken is done next (its npc sets off with you), after what else is
+  -- picked up or handed in at that npc. due: quest -> its escort objective, for the
+  -- log's open ones and the ones the route picks up; the steps from such a pick-up to
+  -- its escort keep their order (hold: reorder leaves them where they are)
+  local due, holding = {}, {}
+  for qid, entry in pairs(char.active or {}) do
+    local q = ds.quests[qid]
+    local i = q and not entry.simulated and not entry.complete and ns.Quests.EscortIndex(q)
+    if i and not ns.Quests.ObjectiveDone(entry, q.obj[i], i) then due[qid] = i end
+  end
   local guard = 0
   local yield = ns.Util.Yield -- a slice at a time when planned as a job (Core/Init)
   while #steps < o.steps and guard < o.steps * 4 do
@@ -1518,6 +1537,14 @@ local function planOnce(ds, char, geo, o)
       best, here = committed, nil
       best.committed = true
     end
+    -- an escort taken: nothing else comes between (but what is done at its npc)
+    if not here and next(due) then
+      local escort
+      for _, a in ipairs(offered) do
+        if a.kind == "do" and due[a.quest] == a.index and (not escort or a.quest < escort.quest) then escort = a end
+      end
+      if escort then best, committed = escort, escort end
+    end
     -- nothing left close by but quests the margin holds back: grind the next level
     if not here and not committed then
       local close = false
@@ -1592,6 +1619,15 @@ local function planOnce(ds, char, geo, o)
       sim.active[q.id] = { simulated = true }
       progress[q.id] = {}
       markFree(q)
+      local e = ns.Quests.EscortIndex(q)
+      if e and not progress[q.id][e] and not out(q.id) then due[q.id], holding[q.id] = e, true end
+    elseif best.kind == "do" and due[q.id] == best.index then
+      -- the escort: its own step, nothing worked along (you follow the npc)
+      progress[q.id][best.index] = true
+      simLevel(st, R.ObjectiveXP(ds, q, best.index, st.level))
+      sim.level = st.level
+      due[q.id] = nil
+      best.escort = true
     elseif best.kind == "do" then
       progress[q.id][best.index] = true
       simLevel(st, R.ObjectiveXP(ds, q, best.index, st.level))
@@ -1627,6 +1663,8 @@ local function planOnce(ds, char, geo, o)
     end
     pos = { map = best.spot.map, x = best.spot.x, y = best.spot.y }
     best.level = st.level
+    if next(holding) then best.hold = true end
+    if best.escort then holding[best.quest] = nil end
     steps[#steps + 1] = best
     for _, a in ipairs(best.also or {}) do
       a.level = st.level
@@ -1673,7 +1711,7 @@ function R.Plan(ds, char, geo, opts)
 end
 
 -- Why the route does or does not plan a quest for this character (one line).
-function R.Why(ds, char, qid)
+function R.Why(ds, char, qid, opts)
   local q = ds.quests[qid]
   if not q then return "not in the quest data" end
   local st, why = ns.Availability.Status(q, char)
@@ -1702,6 +1740,7 @@ function R.Why(ds, char, qid)
   if st == "locked" or st == "low" then return "plannable once possible: " .. tostring(why) end
   if st == "trivial" then return "plannable, but grey for you (no experience worth the trip)" end
   if q.inst or q.kind == "dungeon" or q.kind == "raid" then return "a dungeon quest: in a dungeon guide (Guides menu)" end
+  if q.kind == "group" and opts and opts.avoidElite then return "an elite quest: left out (Settings: Avoid elite quests)" end
   for _, e in ipairs(q.earlier or {}) do
     local eq = ds.quests[e]
     local es = eq and ns.Availability.Status(eq, char)

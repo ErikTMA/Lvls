@@ -252,20 +252,23 @@ function S.Build(ds, char, route, geo)
       local unnamed = cur and not (a.spot.id and cur.spot.id)
       local joins = cur and ((talk and cur.kind == "talk" and (
           same or (unnamed and close(geo, a.spot, cur.spot, S.TALK_YARDS))))
-        or (not talk and cur.kind == "work" and close(geo, a.spot, cur.spot, S.WORK_YARDS)))
+        or (not talk and cur.kind == "work" and not cur.escort and not a.escort and close(geo, a.spot, cur.spot, S.WORK_YARDS)))
       if not joins then
-        cur = { kind = talk and "talk" or "work", spot = a.spot, lines = {}, level = a.level }
+        -- an escort is a step of its own: done from its npc, right after taking it
+        cur = { kind = talk and "talk" or "work", spot = a.spot, lines = {}, level = a.level, escort = a.escort or nil }
         steps[#steps + 1] = cur
       end
       if talk then
         cur.lines[#cur.lines + 1] = { kind = a.kind, quest = a.quest,
           text = (a.kind == "accept" and "Accept " or "Turn in ") .. q.n .. S.QuestTag(q) .. ns.ClassQuests.Tag(q, char),
-          opens = a.kind == "turnin" and S.Opens(ds, char, q) or nil }
+          opens = a.kind == "turnin" and S.Opens(ds, char, q) or nil,
+          escort = a.kind == "accept" and ns.Quests.EscortIndex(q) and true or nil }
       else
         local o = q.obj[a.index]
         -- at: the line's own area (one worked along with another has none)
         cur.lines[#cur.lines + 1] = { kind = objKind(o), quest = a.quest, index = a.index,
-          text = S.ObjectiveText(o, ds, a.quest, a.index), at = not a.along and a.spot or nil }
+          text = S.ObjectiveText(o, ds, a.quest, a.index), at = not a.along and a.spot or nil,
+          escort = a.escort or nil }
       end
       cur.level = a.level or cur.level
     end
@@ -529,12 +532,13 @@ function S.Commit(st)
 end
 
 -- The quests a talk step still has you pick up from this npc / object (kind "n" or
--- "o", id), or nil when the step is not at it.
+-- "o", id), or nil when the step is not at it. Not an escort: its npc does not offer
+-- it while someone else's escort runs, and is back once it respawns (wait for it).
 function S.OpenAccepts(st, kind, id)
   if not st or st.kind ~= "talk" or not st.spot or st.spot.id ~= id or st.spot.kind ~= kind then return nil end
   local out = {}
   for _, l in ipairs(st.lines) do
-    if l.kind == "accept" and not l.done and not l.also and l.quest then out[#out + 1] = l.quest end
+    if l.kind == "accept" and not l.done and not l.also and not l.escort and l.quest then out[#out + 1] = l.quest end
   end
   return out
 end
