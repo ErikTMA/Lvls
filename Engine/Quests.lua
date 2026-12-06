@@ -47,6 +47,15 @@ function Q.EscortIndex(q)
   return nil
 end
 
+-- A quest with a time limit (A Meal Served Cold: 30 minutes from taking it):
+-- the seconds it gives, or nil. Data/forever/Timers.lua (ns.QuestTimers), or the
+-- quest's own `timer`. Taken, it is done and handed in before anything else, and
+-- the client runs one quest timer at a time.
+function Q.Timer(q)
+  if not q then return nil end
+  return q.timer or (ns.QuestTimers and ns.QuestTimers[q.id]) or nil
+end
+
 function Q.TurnIns(ds, q, onMap)
   return addSpots(addSpots({}, ds, "n", q.en, onMap), ds, "o", q.eo, onMap)
 end

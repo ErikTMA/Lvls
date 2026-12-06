@@ -1301,6 +1301,17 @@ local function planOnce(ds, char, geo, o)
     local i = q and not entry.simulated and not entry.complete and ns.Quests.EscortIndex(q)
     if i and not ns.Quests.ObjectiveDone(entry, q.obj[i], i) then due[qid] = i end
   end
+  -- timed quests: one taken is done and handed in before anything else (the clock
+  -- runs), and no second one is taken while one runs (the client keeps one timer)
+  local function timed(qid)
+    local e = sim.active[qid]
+    return e and not e.failed and not out(qid) and ns.Quests.Timer(ds.quests[qid]) and true or false
+  end
+  for qid in pairs(char.active or {}) do if timed(qid) then holding[qid] = true end end
+  local function timerRuns()
+    for qid in pairs(sim.active) do if timed(qid) then return true end end
+    return false
+  end
   local guard = 0
   local yield = ns.Util.Yield -- a slice at a time when planned as a job (Core/Init)
   while #steps < o.steps and guard < o.steps * 4 do
@@ -1349,7 +1360,7 @@ local function planOnce(ds, char, geo, o)
         if not sim.completed[q.id] and not sim.active[q.id] and (not q.l or q.l <= st.level + aboveFor(q))
           and (A.Status(q, sim) == "available" or (o.focus and A.Status(q, sim) == "trivial")) and consider(q) and (o.focus or workSecs[q.id] <= o.maxWork)
           and not (classOf[q.id] and classAfter(q.id) and not sim.completed[classAfter(q.id)])
-          and not held(q) then
+          and not held(q) and not (ns.Quests.Timer(q) and timerRuns()) then
           local givers = shapes[q.id].givers
           local spot, d = G.Nearest(geo, pos, givers)
           if spot then
@@ -1545,6 +1556,18 @@ local function planOnce(ds, char, geo, o)
       end
       if escort then best, committed = escort, escort end
     end
+    -- a timed quest taken: its work and its hand-in next, the nearest first (what is
+    -- done at the npc you stand at still comes first)
+    if not here and not committed then
+      local rush, rushD
+      for _, a in ipairs(offered) do
+        if (a.kind == "do" or a.kind == "turnin") and timed(a.quest) then
+          local d = G.Distance(geo, pos, a.spot)
+          if not rush or d < rushD or (d == rushD and a.quest < rush.quest) then rush, rushD = a, d end
+        end
+      end
+      if rush then best, committed = rush, rush end
+    end
     -- nothing left close by but quests the margin holds back: grind the next level
     if not here and not committed then
       local close = false
@@ -1621,6 +1644,7 @@ local function planOnce(ds, char, geo, o)
       markFree(q)
       local e = ns.Quests.EscortIndex(q)
       if e and not progress[q.id][e] and not out(q.id) then due[q.id], holding[q.id] = e, true end
+      if ns.Quests.Timer(q) and not out(q.id) then holding[q.id] = true end
     elseif best.kind == "do" and due[q.id] == best.index then
       -- the escort: its own step, nothing worked along (you follow the npc)
       progress[q.id][best.index] = true
@@ -1665,6 +1689,7 @@ local function planOnce(ds, char, geo, o)
     best.level = st.level
     if next(holding) then best.hold = true end
     if best.escort then holding[best.quest] = nil end
+    if best.kind == "turnin" then holding[best.quest] = nil end
     steps[#steps + 1] = best
     for _, a in ipairs(best.also or {}) do
       a.level = st.level

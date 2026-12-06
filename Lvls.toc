@@ -37,6 +37,7 @@ Data/forever/Talents.lua
 Data/forever/TalentBuilds.lua
 Data/forever/Buffs.lua
 Data/forever/MobStats.lua
+Data/forever/Timers.lua
 Data/forever/Nav0.lua
 Data/forever/Nav1.lua
 

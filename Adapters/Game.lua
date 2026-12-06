@@ -40,7 +40,7 @@ function G.LogSize()
   return nil
 end
 
--- { [questId] = { title, level, complete, objectives = { {text, finished, type,
+-- { [questId] = { title, level, complete, failed, objectives = { {text, finished, type,
 --   have, need}, ... } } }
 function G.QuestLog()
   local out = {}
@@ -61,6 +61,11 @@ function G.QuestLog()
       end
       out[id] = { title = info.title, level = info.level, complete = complete and true or false,
         objectives = objectives }
+      -- a timed quest whose clock ran out: GetQuestLogTitle's isComplete is -1
+      if GetQuestLogTitle then
+        local ok, _, _, _, _, _, state = pcall(GetQuestLogTitle, i)
+        if ok and state == -1 then out[id].failed, out[id].complete = true, false end
+      end
       -- the quest log's item for it (the one the objective tracker shows a button for)
       if GetQuestLogSpecialItemInfo then
         local ok, link, _, _, whenDone = pcall(GetQuestLogSpecialItemInfo, i)
