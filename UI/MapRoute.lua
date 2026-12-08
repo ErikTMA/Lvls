@@ -17,23 +17,57 @@ MR.AHEAD = 10      -- steps drawn after the current one
 MR.MERGE = 0.004   -- points this close on the map (0..1) are one waypoint ("3-4")
 MR.DOT = 18        -- dot size and line thickness on screen, whatever the zoom
 MR.LINE = 3
+MR.ICON = 24       -- a trip's stop (a flight master, a teleporter, where it lands)
 local ACCENT = { 1, 0.48, 0.1 }
 MR.ACCENT = ACCENT
 local AHEAD_COLOR = { 1, 0.86, 0.55 }
 MR.AHEAD_COLOR = AHEAD_COLOR
 
+-- The trip's stops on the way to the current step, in order (MR.Points' `lead`): for
+-- each ride, where you take it (its icon: the flight master's wing, the boat's sail,
+-- a teleporter's portal) and where it puts you (the landing icon); a cave's way in, a
+-- path to follow. A hearth is cast where you stand: only its landing. Pure.
+-- { { spot, title, icon, landing }, ... }; empty when the trip is a walk.
+local LAND = { fly = "Land at %s", transit = "The boat puts you here", hearth = "You arrive here" }
+function MR.TripPoints(trip)
+  local out = {}
+  if not (trip and trip.legs and #trip.legs > 1 and ns.Travel) then return out end
+  for _, l in ipairs(ns.Travel.Lines(trip)) do
+    local k = l.kind
+    if k == "fly" or k == "transit" or k == "hearth" then
+      local icon = (k == "transit" and l.oneway) and "teleport" or k
+      if k ~= "hearth" and l.spot then out[#out + 1] = { spot = l.spot, title = l.text, icon = icon } end
+      if l.to then
+        local title = icon == "teleport" and ("Where it puts you (" .. l.text .. ")")
+          or (k == "fly" and l.land and LAND.fly:format(l.land)) or LAND[k] or LAND.hearth
+        out[#out + 1] = { spot = l.to, title = title, icon = "landing", landing = true }
+      end
+    elseif l.spot then
+      out[#out + 1] = { spot = l.spot, title = l.text, icon = k }
+    end
+  end
+  return out
+end
+
 -- The waypoints of `steps` from step `from` on, placed on a map. Pure.
 --   project(spot) -> x, y (0..1) or nil when the spot is not on the map
---   lead          optional { spot, title }: where the arrow points first on the way
---                 to the current step (the flight master), drawn before it
--- Returns { { x, y, n, last, title, current, travel, gap }, ... }: n..last are the
--- step numbers at the point; gap = a step before it is off this map (no line to it).
+--   lead          optional: where the trip goes first on the way to the current step,
+--                 drawn before it: { spot, title } (the flight master), or a list of
+--                 them with icons (MR.TripPoints)
+-- Returns { { x, y, n, last, title, current, travel, icon, gap }, ... }: n..last are
+-- the step numbers at the point; gap = a point before it is off this map (no line to it).
 function MR.Points(steps, from, project, lead, ahead)
   local out, gap = {}, false
   if not steps or not from then return out end
-  if lead and lead.spot then
-    local x, y = project(lead.spot)
-    if x then out[1] = { x = x, y = y, title = lead.title, travel = true } end
+  local stops = lead and (lead.spot and { lead } or lead) or {}
+  for _, t in ipairs(stops) do
+    local x, y = project(t.spot)
+    if x then
+      out[#out + 1] = { x = x, y = y, title = t.title, travel = true, icon = t.icon, landing = t.landing, gap = gap }
+      gap = false
+    else
+      gap = #out > 0
+    end
   end
   for i = from, math.min(#steps, from + (ahead or MR.AHEAD)) do
     local st = steps[i]
@@ -118,6 +152,8 @@ end
 local function lead()
   local trip = ns.trip
   if not trip or not trip.legs or #trip.legs <= 1 then return nil end
+  local stops = MR.TripPoints(trip)
+  if #stops > 0 then return stops end
   local spot, title = ns.Travel.NextSpot(trip)
   return spot and { spot = spot, title = title } or nil
 end
@@ -202,6 +238,9 @@ function MR.Draw(map)
       f.dot = f:CreateTexture(nil, "OVERLAY")
       f.dot:SetTexture("Interface\\AddOns\\Lvls\\Media\\Dot")
       f.dot:SetAllPoints(f)
+      f.icon = f:CreateTexture(nil, "OVERLAY")
+      f.icon:SetTexture("Interface\\AddOns\\Lvls\\Media\\Icons")
+      f.icon:SetAllPoints(f)
       f.label = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
       f.label:SetPoint("CENTER", f, "CENTER", 0, 0)
       f.label:SetTextColor(0.1, 0.1, 0.1)
@@ -210,6 +249,15 @@ function MR.Draw(map)
     end)
     local c = (p.current or p.travel) and ACCENT or AHEAD_COLOR
     d.dot:SetVertexColor(c[1], c[2], c[3])
+    -- a stop of the trip with an icon: the icon, a size up, instead of the dot
+    if p.icon and ns.Viewer and ns.Viewer.IconCoords then
+      d.icon:SetTexCoord(ns.Viewer.IconCoords(p.icon))
+      d.icon:Show(); d.dot:Hide()
+      d:SetSize(MR.ICON, MR.ICON)
+    else
+      d.icon:Hide(); d.dot:Show()
+      d:SetSize(MR.DOT, MR.DOT)
+    end
     d:SetAlpha((p.current or p.travel) and 1 or 0.85)
     d:SetScale(1 / s)
     d:ClearAllPoints()

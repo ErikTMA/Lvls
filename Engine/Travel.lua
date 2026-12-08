@@ -126,7 +126,7 @@ function T.Plan(from, to, ctx)
   for _, l in ipairs(ctx.transit or {}) do
     local a, b = add({ kind = "transit", spot = l.a }), add({ kind = "transit", spot = l.b })
     local secs = l.secs or T.TRANSIT_SECS
-    edge(a, b, secs, { mode = "transit", title = l.title_ab or "Take the boat" })
+    edge(a, b, secs, { mode = "transit", title = l.title_ab or "Take the boat", oneway = l.oneway or nil })
     if not l.oneway then edge(b, a, secs, { mode = "transit", title = l.title_ba or "Take the boat" }) end
   end
   for _, p in ipairs(ctx.ports or {}) do
@@ -429,9 +429,10 @@ function T.Lines(trip)
     if l.mode == "fly" then
       local who = l.npc and l.npc.name
       out[#out + 1] = { kind = "fly", text = (who and ("Talk to " .. who .. ", ") or "") .. l.title:gsub("^F", who and "f" or "F"),
-        spot = l.from }
+        spot = l.from, to = l.to, land = l.nodeName }
     elseif l.mode == "transit" or l.mode == "hearth" then
-      out[#out + 1] = { kind = l.mode, text = l.title, spot = l.from }
+      -- to: where the ride puts you; oneway: a teleporter (Data/forever/Travel.lua)
+      out[#out + 1] = { kind = l.mode, text = l.title, spot = l.from, to = l.to, oneway = l.oneway }
     elseif l.enter then
       out[#out + 1] = { kind = "enter", text = l.title, spot = l.to }
     elseif l.follow and not (out[#out] and out[#out].kind == "path") then

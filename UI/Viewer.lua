@@ -22,7 +22,7 @@ V.COLORS = {
 local ICONS = "Interface\\AddOns\\Lvls\\Media\\Icons"
 local ICON_SLOT = { checkoff = 0, checkon = 1, accept = 2, turnin = 3, kill = 4, collect = 5, talk = 6, ["goto"] = 7,
   fly = 8, transit = 9, hearth = 10, enter = 11, path = 12, settings = 13, trash = 14, replan = 15,
-  talents = 16 }
+  talents = 16, teleport = 17, landing = 18 }
 local ICON_SLOTS = 32
 
 V.view = nil -- index of the step being shown (nil: follow the current step)
@@ -65,7 +65,8 @@ function V.Model(ds, char, steps, current, view)
   -- how to get there (current step only): "Talk to Thor, fly to Lakeshire", "Enter ..."
   if not view or view == current then
     for _, t in ipairs(ns.trip and ns.Travel.Lines(ns.trip) or {}) do
-      m.lines[#m.lines + 1] = { icon = t.kind, check = "checkoff", text = t.text, color = V.COLORS.travel,
+      local icon = (t.kind == "transit" and t.oneway) and "teleport" or t.kind -- a teleporter: the portal
+      m.lines[#m.lines + 1] = { icon = icon, check = "checkoff", text = t.text, color = V.COLORS.travel,
         line = { kind = t.kind, spot = t.spot, text = t.text }, travel = true }
     end
   end
