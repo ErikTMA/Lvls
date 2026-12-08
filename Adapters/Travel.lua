@@ -419,7 +419,11 @@ end
 
 -- Yards on foot from a to b (Engine/Nav: around walls and mountains), nil when the
 -- map data does not know a way (off it, another continent, no data) or the way is
--- still being measured. For Engine/Travel's ctx.walk, which plans with the straight
+-- still being measured. A goal the map data has no way to (the ship in Faldir's
+-- Cove, on a piece of its own) is the way to the place nearest it you can walk to,
+-- then straight (Nav.RouteNear): the straight line from here stood in before, 2900
+-- yards from Ironforge over the mountains for 9100 round them, and the trip walked
+-- instead of flying to Refuge Pointe. For Engine/Travel's ctx.walk, which plans with the straight
 -- line meanwhile.
 -- A short way is measured right away (TR.WALK_NODES: a few ms). A longer one (across
 -- the continent: a third of a second, the game stalled every few steps) is measured
@@ -456,7 +460,7 @@ function TR.Walk(a, b)
   local c = walkCache[key]
   if c == nil then
     local limit = TR.walkAsync and TR.WALK_NODES or nil
-    local ok, pts, length = pcall(ns.Nav.Route, ca, ax, ay, bx, by, nil, limit)
+    local ok, pts, length = pcall(ns.Nav.RouteNear, ca, ax, ay, bx, by, nil, limit)
     if ok and not pts and length == "too far" then
       c = "measuring"
       table.insert(walkQueue, 1, { key = key, cont = ca, ax = ax, ay = ay, bx = bx, by = by })
@@ -526,7 +530,7 @@ function TR.WalkStep(budget)
       local q = table.remove(walkQueue, 1)
       if not q then return false end
       q.co = coroutine.create(function()
-        return ns.Nav.Route(q.cont, q.ax, q.ay, q.bx, q.by, function()
+        return ns.Nav.RouteNear(q.cont, q.ax, q.ay, q.bx, q.by, function()
           if ns.Util.nowMs() > q.deadline then coroutine.yield() end
         end)
       end)
