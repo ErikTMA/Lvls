@@ -274,6 +274,41 @@ function N.Route(cont, ax, ay, bx, by, tick, limit)
   return pts, length, count
 end
 
+-- The way for the arrow: N.Route, or where that finds no way (the goal stands on a
+-- ledge or a peak the map data has no way up to, or off the data), the way to the
+-- place nearest the goal you can walk to, then the straight line to the goal. That
+-- line goes from where the map data stops, not from where you stand, across the
+-- mountains. Such a way has `short` set: the yards of that last line (not open).
+-- Only when the place is clearly nearer the goal than you are: else nil, as N.Route.
+-- Not for measuring trips (Adapters/Travel): there, no way is no way.
+-- In the shipped data, a spot on Arathi's eastern ridge (93.6, 71.5) is on a patch
+-- of 128 nodes of its own, 1750 yards from Refuge Pointe.
+N.SHORT_YARDS = 1000  -- look this far round the goal for such a place
+N.SHORT_GAIN = 40     -- yards the place must be nearer the goal than you are
+function N.RouteNear(cont, ax, ay, bx, by, tick, limit)
+  local pts, length, count = N.Route(cont, ax, ay, bx, by, tick, limit)
+  if pts or (length ~= "no way on foot" and length ~= "goal off the map data") then
+    return pts, length, count
+  end
+  local g = N.Graph(cont)
+  local starts = N.Near(g, ax, ay)
+  if #starts == 0 then return pts, length, count end
+  local comps = {}
+  for _, t in ipairs(starts) do comps[g.Comp(t[1])] = true end
+  local near = N.Near(g, bx, by, comps, N.SHORT_YARDS)
+  local best = near[1]
+  if not best then return pts, length, count end
+  local dx, dy = bx - ax, by - ay
+  if best[2] > sqrt(dx * dx + dy * dy) - N.SHORT_GAIN then return pts, length, count end
+  local cx, cy = g.X(best[1]), g.Y(best[1])
+  local way, wayLength, n = N.Route(cont, ax, ay, cx, cy, tick, limit)
+  if not way then return way, wayLength, n end
+  -- its last point is the place itself (the goal of that search): on to the goal
+  way[#way] = { x = bx, y = by }
+  way.short = best[2]
+  return way, wayLength + best[2], n
+end
+
 -- Yards from (px, py) to the segment a-b (points with x, y).
 function N.SegmentDistance(px, py, a, b)
   local ax, ay = b.x - a.x, b.y - a.y
@@ -343,9 +378,12 @@ N.HOLE_YARDS = 800    -- and this many yards longer is a hole in the graph
 -- groundHelpIndoors in buildings and caves):
 -- 0 the straight line always, 1 only big detours, 2 around walls (N.DETOUR and
 -- N.DETOUR_YARDS), 3 small detours too, 4 every turn of the way.
+-- A way that cannot reach the goal (`short`, N.RouteNear) leads at every level but 0.
 N.HELP_MAX = 4
 N.HELP = { [1] = { 1.6, 60 }, [3] = { 1.15, 15 }, [4] = { 1, 0 } }
 function N.Worth(pts, length, help)
+  -- no way to the goal itself (N.RouteNear): the straight line cannot do either
+  if pts.short then return true end
   local a, b = pts[1], pts[#pts]
   local dx, dy = b.x - a.x, b.y - a.y
   local straight = sqrt(dx * dx + dy * dy)

@@ -8,6 +8,8 @@
 --   * the arrow points at the next turn and counts the yards left along the way
 --   * the world map draws the way as a line
 --   * the game's own waypoint (nativeArrow) stays on the goal
+-- Where no way reaches the goal (a ledge the map data has no way up to), it leads to
+-- the place nearest the goal you can walk to, then straight on (Nav.RouteNear).
 -- Where the straight line does, the plain arrow; it looks again when you are halfway
 -- there (the cave may only start near the end).
 -- The search runs a few milliseconds per frame (a long way across a continent takes
@@ -112,12 +114,12 @@ local function plan()
   local j = { key = keyOf(goal), cont = c1 }
   job = j
   if not GR.async then
-    local pts, length = N.Route(c1, ax, ay, bx, by)
+    local pts, length = N.RouteNear(c1, ax, ay, bx, by)
     finish(j, pts, length)
     return
   end
   j.co = coroutine.create(function()
-    return N.Route(c1, ax, ay, bx, by, function()
+    return N.RouteNear(c1, ax, ay, bx, by, function()
       if ms() > j.deadline then coroutine.yield() end
     end)
   end)
