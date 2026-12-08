@@ -211,6 +211,51 @@ function Q.ObjectiveSpots(ds, q, i, onMap)
   return out
 end
 
+Q.DROP_YARDS = 40 -- an object this close to an npc of the quest is what the npc leaves behind
+
+-- The npc whose fight leaves an item objective's object behind, or nil. "No Honor
+-- Among Thieves": Illari's Key is in a Dropped Pouch that only appears once you fight
+-- Illari Duskfeather, at her feet. Detected when every spot of the item's objects
+-- stands within DROP_YARDS of one npc the quest names (another objective's npc, or
+-- one the item drops from) who is friendly to both factions.
+function Q.DroppedBy(ds, q, i, geo)
+  local o = q and q.obj and q.obj[i]
+  if not o or o.t ~= "item" or o.from then return nil end
+  local objects, npcs, at = {}, {}, {}
+  local function npc(id, spots)
+    if not id then return end
+    if not at[id] then at[id] = {}; npcs[#npcs + 1] = id end
+    for _, sp in ipairs(spots) do table.insert(at[id], sp) end
+  end
+  for _, sp in ipairs(Q.ObjectiveSpots(ds, q, i)) do
+    if sp.kind == "o" and not sp.waypoint then objects[#objects + 1] = sp
+    elseif sp.kind == "n" and not sp.vendor then npc(sp.id, { sp }) end
+  end
+  if #objects == 0 then return nil end
+  for j, other in ipairs(q.obj) do
+    if j ~= i and other.t == "kill" then
+      local ids = {}
+      for _, s in ipairs(other.src or {}) do if s[1] == "n" then ids[#ids + 1] = s[2] end end
+      if #ids == 0 then ids[1] = other.id end
+      for _, id in ipairs(ids) do npc(id, G.Spots(ds, "n", id)) end
+    end
+  end
+  for _, id in ipairs(npcs) do
+    -- friendly to both sides: no one fights them unless the quest turns them (mobs
+    -- spawn all over a camp, and its chests and crates stand among them)
+    local rec = ds.npcs[id]
+    if rec and rec.ra == 1 and rec.rh == 1 and #at[id] > 0 then
+      local all = true
+      for _, sp in ipairs(objects) do
+        local _, d = G.Nearest(geo, sp, at[id])
+        if d > Q.DROP_YARDS then all = false; break end
+      end
+      if all then return id end
+    end
+  end
+  return nil
+end
+
 -- The quest log entry's objective that matches dataset objective i: by text
 -- ("Tough Wolf Meat: 3/8" starts with "Tough Wolf Meat"), else by position.
 function Q.LogObjective(entry, o, i)

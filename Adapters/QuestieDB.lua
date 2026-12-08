@@ -294,10 +294,12 @@ function QD.StartItem(qid)
   return out
 end
 
--- Name of an npc ("n") or object ("o") QuestieDB knows; nil otherwise.
+-- Name of an npc ("n"), object ("o") or item ("i") QuestieDB knows; nil otherwise.
 function QD.Name(kind, id)
   if not lib or not id then return nil end
-  local n = get(kind == "o" and lib.Object or lib.Npc, id, "name")
+  local e = kind == "o" and lib.Object or kind == "i" and lib.Item or lib.Npc
+  if not e then return nil end
+  local n = get(e, id, "name")
   return type(n) == "string" and n ~= "" and n or nil
 end
 

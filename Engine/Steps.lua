@@ -99,6 +99,27 @@ function S.ItemSources(ds, o, qid, i)
   if #vendors > 0 then return "Buy", vendors end
 end
 
+-- Name of an npc ("n"), object ("o") or item ("i"): the dataset's, else the provider's.
+local function name(ds, kind, id)
+  local rec = ds and kind ~= "i" and (kind == "o" and ds.objects or ds.npcs)[id]
+  if rec and rec.n then return rec.n end
+  local p = ns.Prereqs and ns.Prereqs.Provider()
+  if p and p.Name then
+    local ok, n = pcall(p.Name, kind, id)
+    if ok and type(n) == "string" and n ~= "" then return n end
+  end
+end
+
+-- The name of the object an item objective is in ("Dropped Pouch"), or nil.
+local function droppedIn(ds, q, i)
+  for _, sp in ipairs(ns.Quests.ObjectiveSpots(ds, q, i)) do
+    if sp.kind == "o" then
+      local rec = ds.objects[sp.id]
+      return rec and rec.n or name(ds, "o", sp.id)
+    end
+  end
+end
+
 -- "A", "A or B", "A +5 more": the viewer is 330 px wide; the tooltip lists them all
 local function anyOf(names)
   if #names == 1 then return names[1] end
@@ -121,6 +142,15 @@ function S.ObjectiveText(o, ds, qid, i)
     return "Kill " .. n .. name
   end
   if o.t == "item" then
+    if ds and o.id and text:match("^Item #%d+$") then text = name(ds, "i", o.id) or text end
+    local q = ds and ds.quests and qid and ds.quests[qid]
+    local by = q and i and ns.Quests.DroppedBy(ds, q, i, ns.Game and ns.Game.geo)
+    if by then
+      -- the object only appears once the fight is on (Illari's Dropped Pouch)
+      local what = droppedIn(ds, q, i)
+      return ("Fight %s: %s%s drops%s"):format(marked(ds.npcs[by], name(ds, "n", by) or "them"), n, text,
+        what and (" in a " .. what) or "")
+    end
     local verb, names
     if ds and not o.from then verb, names = S.ItemSources(ds, o, qid, i) end
     if verb then return ("%s %s%s from %s"):format(verb, n, text, anyOf(names)) end
