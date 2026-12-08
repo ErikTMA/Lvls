@@ -137,6 +137,11 @@ function G.Skills()
   return out
 end
 
+-- On a flight master's taxi: no route is drawn or searched for until it lands.
+function G.OnTaxi()
+  return UnitOnTaxi and ns.Util.plain(UnitOnTaxi("player")) and true or false
+end
+
 -- Inside a building or a cave (where you cannot mount): the game's IsIndoors.
 function G.Indoors()
   return IsIndoors and IsIndoors() and true or false

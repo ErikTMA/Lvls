@@ -565,7 +565,9 @@ function ns.Refresh(replan)
   if replan or not ns.steps then plan(ds, replan) end
   ns.stepIndex = refreshSteps(ds)
   -- you walked off from a talk step without its quests: planned without them
-  if not replan and leftBehind(ds) then
+  -- on the taxi: no plan from up there (take-off and landing plan: Adapters/Travel)
+  local flying = ns.Game.OnTaxi and ns.Game.OnTaxi()
+  if not replan and not flying and leftBehind(ds) then
     plan(ds, true)
     ns.stepIndex = refreshSteps(ds)
   end
@@ -574,7 +576,7 @@ function ns.Refresh(replan)
   -- a plan just finished (PlanStep) is taken as it is, as when it was made here
   local fresh = ns.planFresh
   ns.planFresh = nil
-  if not replan and not fresh and not ns.planJob and (not ns.stepIndex or short
+  if not replan and not fresh and not flying and not ns.planJob and (not ns.stepIndex or short
       or not ns.Steps.Valid(ds, ns.char, ns.steps, ns.stepIndex) or unplanned(ds) or offRoute()) then
     plan(ds)
     ns.stepIndex = refreshSteps(ds)

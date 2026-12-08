@@ -167,6 +167,7 @@ local wayProj = {} -- the way on foot's corners, as fractions
 
 local function routeOn()
   return ns.db and ns.db.settings.minimapRoute and ns.MapRoute and (not ns.Viewer or ns.Viewer.Shown())
+    and not (ns.Game.OnTaxi and ns.Game.OnTaxi())
 end
 
 local function lead()
@@ -225,7 +226,7 @@ MM.HideRoute = hideRoute
 
 -- Draw the route around the player. Returns the dots and waypoints shown.
 local function drawRoute(pos, w, h, radius, half, facing)
-  if not routeOn() or not ns.steps or not ns.stepIndex then hideRoute(); return 0, 0 end
+  if not routeOn() or not ns.steps or not ns.stepIndex then hideRoute(); MM.drawn = { dots = 0, marks = 0 }; return 0, 0 end
   layers()
   local MR = ns.MapRoute
   local pts = routePoints(pos.map)

@@ -41,7 +41,8 @@ local function help()
   if indoors() then return s.groundHelpIndoors or s.groundHelp or 0 end
   return s.groundHelp or 0
 end
-local function on() return help() > 0 end
+local function flying() return ns.Game.OnTaxi and ns.Game.OnTaxi() or false end
+local function on() return help() > 0 and not flying() end
 -- either slider leads somewhere: keep the goal (you may walk in or out)
 local function any()
   local s = ns.db and ns.db.settings
@@ -149,7 +150,8 @@ end
 -- Where the arrow leads now (ns.RefreshTravel): the end of the trip's first walk.
 -- nil: no goal, the plain arrow.
 function GR.Want(spot)
-  if not any() or not spot then
+  -- on the taxi: nothing to walk around yet (the landing asks again: ns.Refresh)
+  if not any() or not spot or flying() then
     if GR.want or GR.route or job then GR.Clear() end
     return
   end
@@ -167,6 +169,10 @@ end
 -- along the way. nil when there is no way to follow (the arrow points at its target).
 -- Called every arrow update; does its work only when the player moved.
 function GR.Next(pos)
+  if flying() then
+    if GR.want or GR.route or job then GR.Clear() end
+    return nil
+  end
   -- went in or out: the other slider decides
   if GR.want and plannedIn ~= indoors() then GR.straight = nil; plan() end
   if not on() then return nil end
