@@ -14,7 +14,7 @@ ns.TravelShipped = {
   transit = {
     { a = {map=1417,x=53.7,y=91.9}, b = {map=1417,x=89.5,y=78.1}, secs = 5, title_ab = "Click the Rowboat under the bridge: it takes you to the eastern shore", title_ba = "Take the boat", oneway = true },
     { a = {map=1417,x=89.5,y=78.1}, b = {map=1417,x=53.7,y=91.9}, secs = 5, title_ab = "Click the Rowboat on Illari's dock: it takes you back under the bridge", title_ba = "Take the boat", oneway = true },
-    { a = {map=1417,x=20.0,y=69.3}, b = {map=1417,x=31.6,y=82.6}, secs = 100, title_ab = "Go down to the tunnel south of Stromgarde (21, 75), through it, then swim east to the ships in Faldir's Cove", title_ba = "Swim west to the beach, then go through the tunnel (22, 80) up to Stromgarde" },
+    { a = {map=1417,x=30.6,y=67.9}, b = {map=1417,x=31.6,y=82.6}, secs = 160, title_ab = "Follow Stromgarde's south wall west, outside it (the elites are inside), to the tunnel (21, 75), through it, then swim east to the ships in Faldir's Cove", title_ba = "Swim west to the beach, go through the tunnel (22, 80), then follow Stromgarde's south wall east, outside it" },
   },
   paths = {
   },
