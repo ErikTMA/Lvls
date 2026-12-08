@@ -280,10 +280,7 @@ end
 -- line goes from where the map data stops, not from where you stand, across the
 -- mountains. Such a way has `short` set: the yards of that last line (not open).
 -- Only when the place is clearly nearer the goal than you are: else nil, as N.Route.
--- Trips measure their walks with it too (Adapters/Travel TR.Walk): without a way the
--- trip took the straight line from where you stand as the walk. Lands with no way on
--- foot between them at all (a flight point or a boat on each) stay apart there
--- (Engine/Travel ctx.pieces).
+-- Not for measuring trips (Adapters/Travel): there, no way is no way.
 -- In the shipped data, a spot on Arathi's eastern ridge (93.6, 71.5) is on a patch
 -- of 128 nodes of its own, 1750 yards from Refuge Pointe.
 N.SHORT_YARDS = 1000  -- look this far round the goal for such a place
