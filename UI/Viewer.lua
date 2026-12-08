@@ -65,7 +65,8 @@ function V.Model(ds, char, steps, current, view)
   -- how to get there (current step only): "Talk to Thor, fly to Lakeshire", "Enter ..."
   if not view or view == current then
     for _, t in ipairs(ns.trip and ns.Travel.Lines(ns.trip) or {}) do
-      local icon = (t.kind == "transit" and t.oneway) and "teleport" or t.kind -- a teleporter: the portal
+      -- a teleporter: the portal; a tunnel or a swim: the walking path, not a boat
+      local icon = (t.kind == "transit" and (t.foot and "path" or t.oneway and "teleport")) or t.kind
       m.lines[#m.lines + 1] = { icon = icon, check = "checkoff", text = t.text, color = V.COLORS.travel,
         line = { kind = t.kind, spot = t.spot, text = t.text }, travel = true }
     end

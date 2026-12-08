@@ -25,7 +25,7 @@ MR.AHEAD_COLOR = AHEAD_COLOR
 
 -- The trip's stops on the way to the current step, in order (MR.Points' `lead`): for
 -- each ride, where you take it (its icon: the flight master's wing, the boat's sail,
--- a teleporter's portal) and where it puts you (the landing icon); a cave's way in, a
+-- a teleporter's portal, a tunnel's path) and where it puts you (the landing icon); a cave's way in, a
 -- path to follow. A hearth is cast where you stand: only its landing. Pure.
 -- { { spot, title, icon, landing }, ... }; empty when the trip is a walk.
 local LAND = { fly = "Land at %s", transit = "The boat puts you here", hearth = "You arrive here" }
@@ -35,10 +35,11 @@ function MR.TripPoints(trip)
   for _, l in ipairs(ns.Travel.Lines(trip)) do
     local k = l.kind
     if k == "fly" or k == "transit" or k == "hearth" then
-      local icon = (k == "transit" and l.oneway) and "teleport" or k
+      local icon = (k == "transit" and (l.foot and "path" or l.oneway and "teleport")) or k
       if k ~= "hearth" and l.spot then out[#out + 1] = { spot = l.spot, title = l.text, icon = icon } end
       if l.to then
         local title = icon == "teleport" and ("Where it puts you (" .. l.text .. ")")
+          or (l.foot and "You come out here")
           or (k == "fly" and l.land and LAND.fly:format(l.land)) or LAND[k] or LAND.hearth
         out[#out + 1] = { spot = l.to, title = title, icon = "landing", landing = true }
       end
