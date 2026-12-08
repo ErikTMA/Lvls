@@ -3,7 +3,7 @@
 ## Notes: A leveling route computed for your character: step by step, with an arrow, on the map and minimap.
 ## Category: Quests
 ## Author: Erik Andersen
-## Version: 0.20.4
+## Version: 0.21.0
 ## SavedVariables: LvlsDB
 ## SavedVariablesPerCharacter: LvlsCharDB
 ## OptionalDeps: QuestieDB
@@ -31,6 +31,7 @@ Data/forever/Travel.lua
 Data/forever/Comments.lua
 Data/forever/Dungeons.lua
 Data/forever/Transports.lua
+Data/forever/Teleports.lua
 Data/forever/Areas.lua
 Data/forever/Waypoints.lua
 Data/forever/Talents.lua

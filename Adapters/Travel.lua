@@ -16,6 +16,9 @@
 --   entrances[mapId]   where you walked from the zone into a cave / building map
 --   recordings[name]   paths recorded with /lvls record (to author "follow the path")
 --   ports[spellId]     where a teleport landed you (the first spot on its map after the cast)
+--   transit (oneway)   teleporters out in the world (a rowboat, a portal): a cast of one
+--                      of the client's teleport spells (Data/forever/Teleports.lua) that
+--                      is not yours, from where you stood to where you landed
 --   cooldowns[spellId] a port's full cooldown, as the client reported it right after a use
 -- and in LvlsCharDB: hearth = { name, spot } where you set your hearthstone, or where
 -- a hearth landed you (bound before Lvls! saw it; TR.Hearth guesses until then).
@@ -575,9 +578,13 @@ local flight      -- { from = nodeId, t }
 local hearthCast  -- time of the last port's cast (hearthstone, teleport)
 local portCast    -- { id, t }: a teleport cast, its landing spot not yet seen
 local bindCast    -- { t, from }: a hearth cast (hearthstone, Astral Recall), not landed yet
+local teleCast    -- { id, name, from, t }: a teleporter's cast, not landed yet
 local flyingTo     -- { name, spot, t }: the flight point you picked at the flight master
 local TAKEOFF = 15 -- seconds from the pick to the taxi; no taxi by then: you did not fly
 local BIND_JUMP = 200 -- yards: a hearth that lands you this far away took you home
+TR.TELE_JUMP = 100    -- yards: a teleporter that lands you this far away took you somewhere
+TR.TELE_WAIT = 30     -- seconds: landed by then, or it was no teleport (cancelled, failed)
+TR.TELE_SECS = 10     -- what a teleporter costs: the click, the cast, the landing
 
 local function now() return GetTime and GetTime() or os.time() end
 
@@ -611,6 +618,35 @@ local function learnTransit(a, b, secs)
   table.insert(d.transit, { a = a, b = b, secs = math.floor(secs + 0.5),
     title_ab = ("Take the %s to %s"):format(what, nameB), title_ba = ("Take the %s to %s"):format(what, nameA) })
   ns.Log("info", ("learned a %s link to %s"):format(what, nameB))
+end
+
+-- A teleporter out in the world: from where you clicked it to where it landed you.
+-- One way (the way back is another teleporter: its own link, when you take it).
+local function r1(v) return math.floor(v * 10 + 0.5) / 10 end
+-- The name to show: the client's, without the developers' tags ("[DNT] Teleport to
+-- ...", "Portal to ... DND"); nil when that is all there is.
+function TR.TeleportName(spell)
+  local name = has(C_Spell, "GetSpellName") and plain(C_Spell.GetSpellName(spell))
+  if type(name) ~= "string" then return nil end
+  name = name:gsub("%s*[%[%(]DN[DT]%s*[%]%)]%s*", " "):gsub("%s*%[PH%]%s*", " "):gsub("%s+DN[DT]$", "")
+  name = name:match("^%s*(.-)%s*$")
+  if name == "" or name == "DNT" or name == "DND" then return nil end
+  return name
+end
+
+local function learnTeleport(a, b, name)
+  local d = ns.db
+  if not d then return end
+  d.transit = d.transit or {}
+  local function near(p, q) return G.Distance(ns.Game.geo, p, q) < 80 end
+  for _, l in ipairs(d.transit) do
+    if near(l.a, a) and near(l.b, b) then return end
+  end
+  local title = name and ("Use the " .. name) or "Use the teleporter"
+  table.insert(d.transit, { a = { map = a.map, x = r1(a.x), y = r1(a.y) }, b = { map = b.map, x = r1(b.x), y = r1(b.y) },
+    secs = TR.TELE_SECS, title_ab = title, title_ba = title, oneway = true })
+  ns.Log("info", ("learned a teleporter: %s, to %s"):format(name or "teleporter",
+    (TR.MapInfo(b.map) or {}).name or "elsewhere"))
 end
 
 -- The flight point a flight you picked lands at: its name from the slot you clicked
@@ -710,6 +746,15 @@ function TR.Sample()
       ns.Log("debug", "learned where " .. p.title:lower() .. " lands")
     end
   end
+  -- where a teleporter lands: far from where you clicked it, on a zone's map
+  if teleCast then
+    if t - teleCast.t > TR.TELE_WAIT then
+      teleCast = nil
+    elseif not onTaxi and mapType == ZONE and G.Distance(ns.Game.geo, teleCast.from, pos) >= TR.TELE_JUMP then
+      learnTeleport(teleCast.from, pos, teleCast.name)
+      teleCast = nil
+    end
+  end
   -- recorder
   local rec = TR.recording
   if rec then
@@ -731,6 +776,15 @@ function TR.OnEvent(event, unit, _, spell)
     if portById[spell].map then portCast = { id = spell, t = hearthCast } end
     local pos = portById[spell].bind and ns.Game.Position()
     if pos then bindCast = { t = hearthCast, from = pos } end
+  elseif event == "UNIT_SPELLCAST_SUCCEEDED" and unit == "player" and spell and ns.TeleportSpells
+    and ns.TeleportSpells[spell] and not knows(spell) then
+    -- a teleporter's spell (not one you cast yourself): learn where it lands
+    local pos = ns.Game.Position()
+    local info = pos and TR.MapInfo(pos.map)
+    if pos and info and info.mapType == ZONE then
+      hearthCast = now() -- no boat link learned from it
+      teleCast = { id = spell, name = TR.TeleportName(spell), from = pos, t = hearthCast }
+    end
   elseif event == "TAXIMAP_OPENED" then
     TR.Forget()
     if TR.LearnTaxi() and ns.Refresh and ns.db then
