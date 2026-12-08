@@ -71,16 +71,35 @@ function V.Model(ds, char, steps, current, view)
     end
   end
   -- a word on where it stands that the map cannot show ("At the top of the tower"):
-  -- the written note, then what the players' comments say (Engine/Notes.lua)
-  local notes = ns.Notes and ns.Notes.ForStep(ds, st) or {}
-  m.note = notes[1]
+  -- the written note, then what the players' comments say (Engine/Notes.lua). A note
+  -- on the step's spot stands at the top; one on a quest or an objective stands right
+  -- above the line (or the quest's name) it belongs to.
+  local placed = ns.Notes and ns.Notes.ForStepPlaced(ds, st) or {}
+  m.note = placed[1] and placed[1].text
   -- a note that gives a position ("the entrance is at about 76,75"): click it and
   -- the arrow points there, on the step's map
-  for _, note in ipairs(notes) do
-    local x, y = ns.Notes.Coord(note)
+  local function addNote(e)
+    local x, y = ns.Notes.Coord(e.text)
     local at = x and st.spot and { map = st.spot.map, x = x, y = y } or nil
-    m.lines[#m.lines + 1] = { note = true, text = note, color = V.COLORS.note,
+    m.lines[#m.lines + 1] = { note = true, text = e.text, color = V.COLORS.note,
       line = { kind = "note", spot = at or st.spot, at = at, text = st.title } }
+  end
+  local noteLine, noteQuest = {}, {}
+  for _, e in ipairs(placed) do
+    if e.quest then
+      noteQuest[e.quest] = noteQuest[e.quest] or {}
+      table.insert(noteQuest[e.quest], e)
+    elseif e.line then
+      noteLine[e.line] = noteLine[e.line] or {}
+      table.insert(noteLine[e.line], e)
+    else
+      addNote(e)
+    end
+  end
+  local function notesFor(list)
+    for _, e in ipairs(list or {}) do
+      if not e.shown then e.shown = true; addNote(e) end
+    end
   end
   -- a part that is done leaves the list: only what is still to do shows. A step that
   -- is all done (browsed to) shows its lines ticked off, not an empty box.
@@ -99,6 +118,8 @@ function V.Model(ds, char, steps, current, view)
   end
   local function add(l, indent)
     if #m.lines >= V.MAX_LINES then return end
+    if not indent and l.quest then notesFor(noteQuest[l.quest]) end
+    notesFor(noteLine[l])
     local progress
     if l.need and l.need > 1 then progress = ("%d/%d"):format(l.have or 0, l.need) end
     m.lines[#m.lines + 1] = { icon = ns.Steps.ICON[l.kind] or "goto", check = l.done and "checkon" or "checkoff",
@@ -111,12 +132,17 @@ function V.Model(ds, char, steps, current, view)
     if not group then add(l)
     elseif not headed[l.quest] and #m.lines < V.MAX_LINES then
       headed[l.quest] = true
+      notesFor(noteQuest[l.quest])
       local also = true
       for _, g in ipairs(group) do also = also and g.also and true or false end
       m.lines[#m.lines + 1] = { quest = true, text = (also and "Also: " or "") .. V.QuestLabel(ds.quests[l.quest], char),
         color = also and V.COLORS.also or V.COLORS.title, line = { quest = l.quest, kind = "quest" } }
       for _, g in ipairs(group) do add(g, true) end
     end
+  end
+  -- a note whose line did not make the list (cut short) still says it, under it
+  for _, e in ipairs(placed) do
+    if (e.line or e.quest) and not e.shown then e.shown = true; addNote(e) end
   end
   -- what Lvls! wants of your leveling buffs (Engine/Buffs), under the current step:
   -- get one (click: its guide), use one (its item is on the item bar)

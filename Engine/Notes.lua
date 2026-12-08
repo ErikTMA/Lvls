@@ -93,15 +93,16 @@ end
 -- What a step line names: the entities whose comment notes belong to it. A turn-in
 -- names nothing: its quest's comments are about doing the quest, which is done; what
 -- is said about where the npc you hand it to stands comes with the step's spot.
+-- Each is { kind, id, line, quest }: quest set on the quest's own entry.
 local OBJ_KIND = { kill = "n", object = "o", item = "i" }
 local function named(ds, l, out)
   if l.kind == "turnin" then return end
   local q = l.quest and ds and ds.quests and ds.quests[l.quest]
-  if l.quest then out[#out + 1] = { "q", l.quest } end
+  if l.quest then out[#out + 1] = { "q", l.quest, l, l.quest } end
   local o = q and l.index and q.obj and q.obj[l.index]
-  if o and OBJ_KIND[o.t] then out[#out + 1] = { OBJ_KIND[o.t], o.id } end
-  if l.starter then out[#out + 1] = { "i", l.starter } end
-  if l.item then out[#out + 1] = { "i", l.item } end
+  if o and OBJ_KIND[o.t] then out[#out + 1] = { OBJ_KIND[o.t], o.id, l } end
+  if l.starter then out[#out + 1] = { "i", l.starter, l } end
+  if l.item then out[#out + 1] = { "i", l.item, l } end
 end
 
 -- A talk step that picks up an escort: its npc may be out on someone else's run
@@ -117,16 +118,23 @@ function N.EscortWait(ds, st)
   return nil
 end
 
--- The note lines of a step: the written note on its spot first, then the best voted
--- comment notes on its spot, its quests and their open objectives (lines done, only
--- "also here" or turn-ins are not work still to do), at most N.STEP_MAX, none twice.
-function N.ForStep(ds, st)
+-- The notes of a step with what each belongs to: { { text, line, quest }, ... }. The
+-- written note on its spot first, then the best voted comment notes on its spot, its
+-- quests and their open objectives (lines done, only "also here" or turn-ins are not
+-- work still to do), at most N.STEP_MAX, none twice. A note on the spot belongs to the
+-- step (no line); one on a quest to that quest (quest = its id, line = the first line
+-- naming it); one on an objective's mob / object / item to that line.
+function N.ForStepPlaced(ds, st)
   local out, seen = {}, {}
   if not st then return out end
+  local function put(text, line, quest)
+    seen[text] = true
+    out[#out + 1] = { text = text, line = line, quest = quest }
+  end
   local wait = N.EscortWait(ds, st)
-  if wait then out[1] = wait; seen[wait] = true end
+  if wait then put(wait) end
   local written = N.ForSpot(st.spot)
-  if written then out[#out + 1] = written; seen[written] = true end
+  if written and not seen[written] then put(written) end
   local about = {}
   if st.spot and (st.spot.kind == "n" or st.spot.kind == "o") then about[1] = { st.spot.kind, st.spot.id } end
   for _, l in ipairs(st.lines or NONE) do
@@ -137,14 +145,25 @@ function N.ForStep(ds, st)
     local key = a[1] .. a[2]
     if not from[key] then
       from[key] = true
-      for _, c in ipairs(N.Comments(a[1], a[2])) do cand[#cand + 1] = c end
+      for _, c in ipairs(N.Comments(a[1], a[2])) do cand[#cand + 1] = { c = c, line = a[3], quest = a[4], k = #cand } end
     end
   end
-  table.sort(cand, function(a, b) return a.v > b.v end)
-  for _, c in ipairs(cand) do
+  -- best voted first; on a tie, the order named (the spot's before a line's)
+  table.sort(cand, function(a, b)
+    if a.c.v ~= b.c.v then return a.c.v > b.c.v end
+    return a.k < b.k
+  end)
+  for _, e in ipairs(cand) do
     if #out >= N.STEP_MAX then break end
-    if not seen[c.text] then seen[c.text] = true; out[#out + 1] = c.text end
+    if not seen[e.c.text] then put(e.c.text, e.line, e.quest) end
   end
+  return out
+end
+
+-- The note lines of a step, as text (N.ForStepPlaced without where they go).
+function N.ForStep(ds, st)
+  local out = {}
+  for i, e in ipairs(N.ForStepPlaced(ds, st)) do out[i] = e.text end
   return out
 end
 
