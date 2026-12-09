@@ -25,11 +25,15 @@ MR.AHEAD_COLOR = AHEAD_COLOR
 
 -- The trip's stops on the way to the current step, in order (MR.Points' `lead`): for
 -- each ride, where you take it (its icon: the flight master's wing, the boat's sail,
--- a teleporter's portal, a tunnel's path) and where it puts you (the landing icon); a cave's way in, a
--- path to follow. A hearth is cast where you stand: only its landing. Pure.
--- { { spot, title, icon, landing }, ... }; empty when the trip is a walk.
+-- a teleporter's portal) and where it puts you (the landing icon); a cave's way in, a
+-- path to follow (its points: a tunnel and a swim the map data lacks, a path up a
+-- hill). A way on foot has no landing icon: that is for rides and teleporters. A
+-- hearth is cast where you stand: only its landing. Pure.
+-- { { spot, title, icon, landing, bend }, ... }; empty when the trip is a walk.
+-- way: the way on foot of the trip's last walk (MR.WayAhead), drawn as bends after
+-- the last stop: the walk from the tunnel's end on to the Hinterlands.
 local LAND = { fly = "Land at %s", transit = "The boat puts you here", hearth = "You arrive here" }
-function MR.TripPoints(trip)
+function MR.TripPoints(trip, way)
   local out = {}
   if not (trip and trip.legs and #trip.legs > 1 and ns.Travel) then return out end
   for _, l in ipairs(ns.Travel.Lines(trip)) do
@@ -37,17 +41,85 @@ function MR.TripPoints(trip)
     if k == "fly" or k == "transit" or k == "hearth" then
       local icon = (k == "transit" and (l.foot and "path" or l.oneway and "teleport")) or k
       if k ~= "hearth" and l.spot then out[#out + 1] = { spot = l.spot, title = l.text, icon = icon } end
-      if l.to then
+      if l.to and l.foot then
+        -- no ride: the line goes on to where the way comes out, no landing icon
+        out[#out + 1] = { spot = l.to, title = "You come out here" }
+      elseif l.to then
         local title = icon == "teleport" and ("Where it puts you (" .. l.text .. ")")
-          or (l.foot and "You come out here")
           or (k == "fly" and l.land and LAND.fly:format(l.land)) or LAND[k] or LAND.hearth
         out[#out + 1] = { spot = l.to, title = title, icon = "landing", landing = true }
+      end
+    elseif k == "path" and l.way then
+      -- a path to follow (a tunnel and a swim): the line through its points, the
+      -- path icon where it starts, a plain dot where it ends, the bends without one
+      for i, s in ipairs(l.way) do
+        out[#out + 1] = { spot = s, title = l.text, icon = i == 1 and "path" or nil, bend = i > 1 and i < #l.way or nil }
       end
     elseif l.spot then
       out[#out + 1] = { spot = l.spot, title = l.text, icon = k }
     end
   end
+  for _, s in ipairs(way or {}) do out[#out + 1] = { spot = s, title = "On the way", bend = true } end
   return out
+end
+
+-- The way on foot of the trip's last walk, when it follows a ride, a tunnel or a
+-- path (the line otherwise stops at that stop, and the goal may be on the next map):
+-- spots on the walk's start map or its goal's (none where neither shows them), the
+-- start and the goal themselves left out. Searched on the map data (Engine/Nav) a
+-- few milliseconds at a time (MR.StepWay); nil until it is ready, or when there is
+-- no way. ns.Game.geo: world (cont, wx, wy) and mapPos (back to percent).
+MR.WAY_MIN_YARDS = 100 -- a shorter walk: the straight line does
+MR.WAY_BUDGET_MS = 4
+local wayJob, wayDone = nil, { key = nil, spots = nil }
+local function keyOf(s) return ("%d:%.1f:%.1f"):format(s.map, s.x, s.y) end
+
+function MR.WayAhead(trip)
+  local legs = trip and trip.legs
+  local last = legs and legs[#legs]
+  local N, geo = ns.Nav, ns.Game and ns.Game.geo
+  if not last or #legs < 2 or last.mode ~= "walk" or last.follow or last.enter or not N or not geo then return nil end
+  local key = keyOf(last.from) .. ">" .. keyOf(last.to)
+  if wayDone.key == key then return wayDone.spots end
+  if wayJob and wayJob.key == key then return nil end
+  local c1, ax, ay = geo.world(last.from.map, last.from.x, last.from.y)
+  local c2, bx, by = geo.world(last.to.map, last.to.x, last.to.y)
+  if not c1 or c1 ~= c2 or not N.Graph(c1) then wayDone = { key = key }; return nil end
+  local dx, dy = bx - ax, by - ay
+  if dx * dx + dy * dy < MR.WAY_MIN_YARDS * MR.WAY_MIN_YARDS then wayDone = { key = key }; return nil end
+  local j = { key = key, cont = c1, maps = { last.from.map, last.to.map } }
+  j.co = coroutine.create(function()
+    return N.Route(c1, ax, ay, bx, by, function()
+      if (debugprofilestop and debugprofilestop() or os.clock() * 1000) > j.deadline then coroutine.yield() end
+    end)
+  end)
+  wayJob = j
+  return nil
+end
+
+-- Run the search a few ms; true when it finished now (draw again).
+function MR.StepWay(budget)
+  local j = wayJob
+  if not j then return false end
+  j.deadline = (debugprofilestop and debugprofilestop() or os.clock() * 1000) + (budget or MR.WAY_BUDGET_MS)
+  local ok, pts = coroutine.resume(j.co)
+  if ok and coroutine.status(j.co) ~= "dead" then return false end
+  wayJob = nil
+  local spots
+  if ok and pts then
+    pts = ns.Nav.Simplify(pts)
+    spots = {}
+    for i = 2, #pts - 1 do
+      for _, m in ipairs(j.maps) do
+        local x, y = ns.Game.geo.mapPos(j.cont, pts[i].x, pts[i].y, m)
+        if x and x >= 0 and x <= 100 and y >= 0 and y <= 100 then spots[#spots + 1] = { map = m, x = x, y = y }; break end
+      end
+    end
+  elseif not ok then
+    ns.Log("debug", "map way ahead: " .. tostring(pts))
+  end
+  wayDone = { key = j.key, spots = spots }
+  return true
 end
 
 -- The waypoints of `steps` from step `from` on, placed on a map. Pure.
@@ -64,7 +136,7 @@ function MR.Points(steps, from, project, lead, ahead)
   for _, t in ipairs(stops) do
     local x, y = project(t.spot)
     if x then
-      out[#out + 1] = { x = x, y = y, title = t.title, travel = true, icon = t.icon, landing = t.landing, gap = gap }
+      out[#out + 1] = { x = x, y = y, title = t.title, travel = true, icon = t.icon, landing = t.landing, bend = t.bend, gap = gap }
       gap = false
     else
       gap = #out > 0
@@ -153,7 +225,7 @@ end
 local function lead()
   local trip = ns.trip
   if not trip or not trip.legs or #trip.legs <= 1 then return nil end
-  local stops = MR.TripPoints(trip)
+  local stops = MR.TripPoints(trip, MR.WayAhead(trip))
   if #stops > 0 then return stops end
   local spot, title = ns.Travel.NextSpot(trip)
   return spot and { spot = spot, title = title } or nil
@@ -174,6 +246,8 @@ local function ensureLayer(map)
   layer.dots, layer.lines = {}, {}
   local acc = 0
   layer:SetScript("OnUpdate", function(_, elapsed)
+    -- the way ahead: a few ms a frame while it is searched, drawn when it is ready
+    if MR.StepWay() then MR.drawn = nil; MR.Tick(); return end
     acc = acc + (elapsed or 0)
     if acc >= 0.2 then acc = 0; MR.Tick() end
   end)
@@ -260,6 +334,7 @@ function MR.Draw(map)
       d:SetSize(MR.DOT, MR.DOT)
     end
     d:SetAlpha((p.current or p.travel) and 1 or 0.85)
+    if p.bend then d:Hide() end -- a bend in a path: only the line
     d:SetScale(1 / s)
     d:ClearAllPoints()
     d:SetPoint("CENTER", layer, "TOPLEFT", p.x * w * s, -p.y * h * s)
@@ -297,6 +372,7 @@ function MR.Tick()
   if not map or not layer then return end
   local d = MR.drawn or {}
   local mapID = map:GetMapID()
+  -- MR.drawn = nil: draw again (the way ahead is ready)
   if d.steps ~= ns.steps or d.from ~= ns.stepIndex or d.trip ~= ns.trip or d.map ~= mapID or d.on ~= enabled()
     or d.way ~= (ns.Ground and ns.Ground.Leading() or nil) then
     MR.Draw(map)

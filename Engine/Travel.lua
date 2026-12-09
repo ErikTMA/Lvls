@@ -6,8 +6,10 @@
 --   ctx.speed      yards per second on foot / mounted
 --   ctx.fly        discovered flight points: { { id, name, spot, npc = {kind,id,name} }, ... }
 --   ctx.flyTime    function(fromId, toId) -> measured seconds or nil
---   ctx.transit    links: { { a = spot, b = spot, title_ab, title_ba, secs, oneway, foot }, ... }
---                  (foot: a way on foot the map data lacks, a tunnel or a swim, not a ride)
+--   ctx.transit    links: { { a = spot, b = spot, title_ab, title_ba, secs, oneway, foot, via }, ... }
+--                  (foot: a way on foot the map data lacks, a tunnel or a swim, not a ride;
+--                  via: its course from a to b, { spot, ... } between them: the trip
+--                  follows it, and joins it where you are when you are on it)
 --   ctx.ports      ways to port yourself (hearthstone, Astral Recall, a mage's
 --                  teleports, Teleport: Moonglade): { { id, title, spot, secs = cast
 --                  and loading, cd = the full cooldown, ready = seconds until it can
@@ -104,6 +106,55 @@ local function footDistance(geo, ctx, linked, a, b, pa, pb)
   return G.Distance(geo, a, b)
 end
 
+T.VIA_JOIN = 80   -- yards: this close to a foot link's course, you are on it
+T.VIA_REACH = 20  -- yards: a point of the course this close is reached (the arrow
+                  --   moves on at 12, UI/Arrow.lua AR.LEG_YARDS)
+
+-- A foot link's course: { a, via..., b }, or from b back to a.
+local function course(l, back)
+  local pts = { l.a }
+  for _, p in ipairs(l.via or {}) do pts[#pts + 1] = p end
+  pts[#pts + 1] = l.b
+  if back then
+    local r = {}
+    for i = #pts, 1, -1 do r[#r + 1] = pts[i] end
+    pts = r
+  end
+  return pts
+end
+
+-- Joining a course `pts` (in the order it is walked) from `from`: the index of the
+-- point to walk to first (the end of the stretch you are nearest, or the one after
+-- it once that is reached), the yards from you along the rest of it, its whole
+-- length and how far you are from it. Distances only (G.Distance): the foot of the
+-- perpendicular from the triangle's sides.
+local function join(geo, from, pts)
+  local total, near, k = 0, math.huge, nil
+  for i = 1, #pts - 1 do
+    local a, b = pts[i], pts[i + 1]
+    local L, da, db = G.Distance(geo, a, b), G.Distance(geo, from, a), G.Distance(geo, from, b)
+    if L == math.huge or da == math.huge then return nil end
+    total = total + L
+    local d = math.min(da, db)
+    if L > 0 then
+      local t = (da * da - db * db + L * L) / (2 * L)
+      if t > 0 and t < L then d = math.sqrt(math.max(0, da * da - t * t)) end
+    end
+    if d <= near then near, k = d, i + 1 end -- a tie: the later stretch, you are past the point
+  end
+  if not k then return nil end
+  if k < #pts and G.Distance(geo, from, pts[k]) <= T.VIA_REACH then k = k + 1 end
+  local rest = G.Distance(geo, from, pts[k])
+  for i = k, #pts - 1 do rest = rest + G.Distance(geo, pts[i], pts[i + 1]) end
+  return k, rest, total, near
+end
+
+local function slice(pts, k)
+  local out = {}
+  for i = k, #pts do out[#out + 1] = pts[i] end
+  return out
+end
+
 -- Fastest trip. Returns { legs = { { mode, from, to, title, secs } }, secs, walk }.
 function T.Plan(from, to, ctx)
   local geo, speed = ctx.geo, ctx.speed or 7
@@ -124,11 +175,26 @@ function T.Plan(from, to, ctx)
     edges[a.i] = edges[a.i] or {}
     table.insert(edges[a.i], { b.i, secs, leg, yards })
   end
+  local onWay = false -- you stand on a foot link's course, away from both its ends
   for _, l in ipairs(ctx.transit or {}) do
     local a, b = add({ kind = "transit", spot = l.a }), add({ kind = "transit", spot = l.b })
     local secs = l.secs or T.TRANSIT_SECS
-    edge(a, b, secs, { mode = "transit", title = l.title_ab or "Take the boat", oneway = l.oneway or nil, foot = l.foot or nil })
-    if not l.oneway then edge(b, a, secs, { mode = "transit", title = l.title_ba or "Take the boat", foot = l.foot or nil }) end
+    local ab, ba = l.via and course(l), l.via and course(l, true)
+    local tab, tba = l.title_ab or "Take the boat", l.title_ba or "Take the boat"
+    edge(a, b, secs, { mode = "transit", title = tab, oneway = l.oneway or nil, foot = l.foot or nil, pts = ab and slice(ab, 2) })
+    if not l.oneway then edge(b, a, secs, { mode = "transit", title = tba, foot = l.foot or nil, pts = ba and slice(ba, 2) }) end
+    -- on the course (in the cove, in the tunnel): on from here, not from an end
+    if l.foot and ab then
+      local ways = { { ab, b, tab } }
+      if not l.oneway then ways[2] = { ba, a, tba } end
+      for _, c in ipairs(ways) do
+        local k, rest, total, near = join(geo, from, c[1])
+        if k and near <= T.VIA_JOIN and total > 0 then
+          edge(start, c[2], secs * rest / total, { mode = "transit", title = c[3], foot = true, pts = slice(c[1], k) })
+          if G.Distance(geo, from, l.a) > T.VIA_JOIN and G.Distance(geo, from, l.b) > T.VIA_JOIN then onWay = true end
+        end
+      end
+    end
   end
   for _, p in ipairs(ctx.ports or {}) do
     if p.spot and usablePort(p) then
@@ -147,10 +213,11 @@ function T.Plan(from, to, ctx)
       end
     end
   end
-  -- walking between everything on the same continent (never out of the goal)
+  -- walking between everything on the same continent (never out of the goal; not
+  -- off a foot link's course you are on: in the tunnel, the way out is the tunnel)
   local linked = linkedLands(nodes)
   for _, a in ipairs(nodes) do
-    if a ~= goal then
+    if a ~= goal and not (a == start and onWay) then
       for _, b in ipairs(nodes) do
         if a ~= b and b ~= start and a.cont == b.cont then
           local d = footDistance(geo, ctx, linked, a.spot, b.spot, a.pieces, b.pieces)
@@ -207,6 +274,7 @@ function T.Plan(from, to, ctx)
     if direct[4] then measure(direct, start.i) end
     walk = direct[2]
   end
+  if onWay then walk = math.huge end
   if not dist[goal.i] then
     -- no way at all that we know of (no boat, no flight point you have) on one
     -- continent: the straight line, as before the map data knew better
@@ -242,11 +310,30 @@ function T.Plan(from, to, ctx)
   if #legs > 1 and (not travels or trip.secs >= walk) then
     trip = { legs = { { mode = "walk", from = from, to = to, secs = walk } }, secs = walk, walk = walk }
   end
+  -- a foot link with a course (the tunnel to Faldir's Cove): its points, one walk
+  -- each, to follow (the arrow from point to point, the map draws the way)
+  local out = {}
+  for _, l in ipairs(trip.legs) do
+    if l.mode == "transit" and l.pts then
+      local len, d = 0, {}
+      local at = l.from
+      for i, p in ipairs(l.pts) do d[i] = G.Distance(geo, at, p); len = len + d[i]; at = p end
+      at = l.from
+      for i, p in ipairs(l.pts) do
+        out[#out + 1] = { mode = "walk", from = at, to = p, secs = len > 0 and l.secs * d[i] / len or 0,
+          title = l.title, follow = true, foot = true }
+        at = p
+      end
+    else
+      out[#out + 1] = l
+    end
+  end
+  trip.legs = out
   -- the last walk ends inside a cave whose entrance is known: go to the entrance first
   local last = trip.legs[#trip.legs]
   local inside = ctx.entrance and ctx.entrance(to)
   local here = ctx.entrance and ctx.entrance(from)
-  if last and last.mode == "walk" and inside and not (here and here.name == inside.name) then
+  if last and last.mode == "walk" and not last.follow and inside and not (here and here.name == inside.name) then
     local split = G.Distance(geo, last.from, inside.spot) / speed
     trip.legs[#trip.legs] = { mode = "walk", from = last.from, to = inside.spot, secs = split,
       title = "Enter " .. (inside.name or "the cave"), enter = true }
@@ -257,7 +344,7 @@ function T.Plan(from, to, ctx)
   -- nearest to where you are
   last = trip.legs[#trip.legs]
   local path = ctx.path and ctx.path(to)
-  if last and last.mode == "walk" and not last.enter and path and #path.points > 0 then
+  if last and last.mode == "walk" and not last.enter and not last.follow and path and #path.points > 0 then
     local k, kd = nil, math.huge
     for i, pnt in ipairs(path.points) do
       local d = G.Distance(geo, last.from, pnt)
@@ -437,8 +524,14 @@ function T.Lines(trip)
       out[#out + 1] = { kind = l.mode, text = l.title, spot = l.from, to = l.to, oneway = l.oneway, foot = l.foot }
     elseif l.enter then
       out[#out + 1] = { kind = "enter", text = l.title, spot = l.to }
-    elseif l.follow and not (out[#out] and out[#out].kind == "path") then
-      out[#out + 1] = { kind = "path", text = l.title, spot = l.to }
+    elseif l.follow then
+      -- way: the points of the path from here on (the map draws the line through them)
+      local p = out[#out]
+      if p and p.kind == "path" and p.text == l.title then
+        p.way[#p.way + 1] = l.to
+      else
+        out[#out + 1] = { kind = "path", text = l.title, spot = l.to, way = { l.to }, foot = l.foot }
+      end
     end
   end
   return out
