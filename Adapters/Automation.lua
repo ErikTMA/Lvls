@@ -217,7 +217,7 @@ function A.ScanBags()
           A.seen[it.guid] = true
         elseif (info.minLevel or 0) > (UnitLevel("player") or 1) then
           -- later
-        elseif not GA.Usable(info) then
+        elseif not GA.Usable(info) or GA.LighterArmor(info) then
           A.seen[it.guid] = true
         else
           equipped = equipped or GA.Equipped(score)

@@ -128,6 +128,35 @@ G.SLOTS = {
   INVTYPE_THROWN = { 18 }, INVTYPE_RELIC = { 18 },
 }
 
+-- Armor types (item class 4 subclasses): 1 cloth, 2 leather, 3 mail, 4 plate.
+-- The heaviest each class wears, and the level it learns it at (hunters and
+-- shamans mail, warriors and paladins plate, at 40).
+G.ARMOR = {
+  WARRIOR = { 3, 40, 4 }, PALADIN = { 3, 40, 4 }, HUNTER = { 2, 40, 3 }, SHAMAN = { 2, 40, 3 },
+  ROGUE = { 2 }, DRUID = { 2 }, MAGE = { 1 }, PRIEST = { 1 }, WARLOCK = { 1 },
+}
+-- these slots come in all four types; cloaks are cloth for everyone
+G.ARMOR_SLOTS = {
+  INVTYPE_HEAD = true, INVTYPE_SHOULDER = true, INVTYPE_CHEST = true, INVTYPE_ROBE = true,
+  INVTYPE_WAIST = true, INVTYPE_LEGS = true, INVTYPE_FEET = true, INVTYPE_WRIST = true, INVTYPE_HAND = true,
+}
+
+function G.ArmorType(class, level)
+  local a = G.ARMOR[class]
+  if not a then return nil end
+  if a[2] and (level or 1) >= a[2] then return a[3] end
+  return a[1]
+end
+
+-- Is `item` ({ equipLoc, classID, subclassID }) armor of a lighter type than the
+-- class wears at this level? Never put on cloth when you can wear mail.
+function G.LighterArmor(item, class, level)
+  if not item or item.classID ~= 4 or not G.ARMOR_SLOTS[item.equipLoc] then return false end
+  local sub, best = item.subclassID, G.ArmorType(class, level)
+  if not best or type(sub) ~= "number" or sub < 1 or sub > 4 then return false end
+  return sub < best
+end
+
 -- How much better `item` ({ equipLoc, score, link }) is than what is worn, and
 -- the slot it goes in. equipped[slot] = { equipLoc, score, link } or nil (empty).
 -- ctx.dualWield: one-handers may go in the off hand. Returns delta, slot; nil when

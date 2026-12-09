@@ -130,11 +130,17 @@ end
 -- Item facts or nil while the client has not loaded the item.
 function GA.Info(link)
   if not link or not has(C_Item, "GetItemInfo") then return nil end
-  local name, l, quality, _, minLevel, _, _, _, equipLoc, _, sellPrice, _, _, bindType = C_Item.GetItemInfo(link)
+  local name, l, quality, _, minLevel, _, _, _, equipLoc, _, sellPrice, classID, subclassID, bindType = C_Item.GetItemInfo(link)
   if not name then return nil end
   local id = tonumber(tostring(l or link):match("item:(%d+)"))
   return { link = l or link, id = id, quality = quality, minLevel = minLevel or 0, equipLoc = equipLoc,
-    sell = sellPrice or 0, bindType = bindType }
+    sell = sellPrice or 0, bindType = bindType, classID = classID, subclassID = subclassID }
+end
+
+-- Armor lighter than this character wears now (cloth on a level 40 shaman): never
+-- an upgrade, whatever its stats.
+function GA.LighterArmor(info)
+  return Gear.LighterArmor(info, (GA.Class()), UnitLevel and UnitLevel("player") or 1)
 end
 
 function GA.Usable(info)
@@ -158,7 +164,7 @@ end
 -- How much better than what is worn; delta, slot (nil: not gear / not comparable).
 function GA.Delta(link, score, equipped)
   local info = GA.Info(link)
-  if not info or not Gear.SLOTS[info.equipLoc] then return nil end
+  if not info or not Gear.SLOTS[info.equipLoc] or GA.LighterArmor(info) then return nil end
   local s = score(link)
   if not s then return nil end
   equipped = equipped or GA.Equipped(score)
