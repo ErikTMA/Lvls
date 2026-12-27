@@ -394,6 +394,11 @@ function G.Bag()
   return bag
 end
 
+-- How many of an item are in your bags.
+function G.ItemCount(id)
+  return has(C_Item, "GetItemCount") and ns.Util.plain(C_Item.GetItemCount(id)) or 0
+end
+
 -- Bridge game events to one throttled "LVLS_STATE" message.
 local STATE_EVENTS = { "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED",
   "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA", "SKILL_LINES_CHANGED", "PLAYER_ENTERING_WORLD",

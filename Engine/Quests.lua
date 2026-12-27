@@ -256,11 +256,61 @@ function Q.DroppedBy(ds, q, i, geo)
   return nil
 end
 
+-- Items to collect that the quest log has no line for, counted from the bags. What We
+-- Lost: loot 5 Farmers' Mementos, bury them; the log only says "0/5 Mementos buried",
+-- and that line was read as the mementos looted. Sets entry.items[i] = { text, have,
+-- need, finished }, a log line in all but name. Items used up by the quest's one object
+-- or event of the same count stay counted: 3 in the bags and 2 buried are 5 looted.
+-- count(itemId): how many are in the bags.
+function Q.CountItems(ds, active, count)
+  for qid, entry in pairs(active or {}) do
+    local q, list = ds.quests[qid], entry.objectives
+    local obj = q and q.obj
+    entry.items = nil
+    if obj and list and #list > 0 and #list < #obj and not entry.complete then
+      -- whose line each one is: the longest text it holds ("Samuel's Remains Buried"
+      -- is not the item Samuel's Remains)
+      local owner, lineOf = {}, {}
+      for k, lo in ipairs(list) do
+        local text, best = (lo.text or ""):lower(), 0
+        for j, o in ipairs(obj) do
+          local want = (o.text or ""):lower()
+          if #want > best and text:find(want, 1, true) then owner[k], best = j, #want end
+        end
+        if owner[k] then lineOf[owner[k]] = lo end
+      end
+      local missing = {}
+      for i, o in ipairs(obj) do
+        local at = list[i]
+        if o.t == "item" and o.id and not lineOf[i]
+          and (not at or owner[i] or (at.type and at.type ~= "item")) then missing[#missing + 1] = i end
+      end
+      for _, i in ipairs(missing) do
+        local o = obj[i]
+        local need, used, users = o.qty or 1, 0, 0
+        for j, other in ipairs(obj) do
+          if (other.t == "object" or other.t == "event") and (other.qty or 1) == need then
+            local lo = lineOf[j] or (#list == 1 and list[1])
+            users, used = users + 1, lo and lo.have or 0
+          end
+        end
+        if users ~= 1 or #missing ~= 1 then used = 0 end
+        local have = math.min(need, (count(o.id) or 0) + used)
+        entry.items = entry.items or {}
+        entry.items[i] = { text = ("%s: %d/%d"):format(o.text or "Item", have, need), type = "item",
+          have = have, need = need, finished = have >= need }
+      end
+    end
+  end
+end
+
 -- The quest log entry's objective that matches dataset objective i: by text
 -- ("Tough Wolf Meat: 3/8" starts with "Tough Wolf Meat"), else by position.
+-- An item the log has no line for: as counted by Q.CountItems.
 function Q.LogObjective(entry, o, i)
   local list = entry and entry.objectives
   if not list then return nil end
+  if entry.items and entry.items[i] then return entry.items[i] end
   if o and o.text and o.text ~= "" then
     local want = o.text:lower()
     for _, lo in ipairs(list) do

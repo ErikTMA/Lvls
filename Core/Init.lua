@@ -456,6 +456,7 @@ local function stateOf(char)
     active = active + 1
     local x = qid * 7 + (e.complete and 3 or 0)
     for _, o in ipairs(e.objectives or {}) do x = strHash(o.text or "", x) + (o.finished and 1 or 0) end
+    for i, o in pairs(e.items or {}) do x = x + strHash(o.text, i) end
     sum = (sum + x) % 2147483647
   end
   local fly = 0
@@ -518,6 +519,7 @@ function ns.Refresh(replan)
   local ds = ns.ActiveDataset()
   if not ds then return end
   ns.char = ns.Game.Character()
+  try("quest items", ns.Quests.CountItems, ds, ns.char.active, ns.Game.ItemCount)
   ns.Availability.Calibrate(ns.char.level, ns.char.trivialRange)
   -- what waits at your class trainer (Engine/Training), and when you last had one open
   ns.char.training = try("training", ns.TrainingData.Summary, ns.char.level)
