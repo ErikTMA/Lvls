@@ -100,7 +100,14 @@ local function named(ds, l, out)
   local q = l.quest and ds and ds.quests and ds.quests[l.quest]
   if l.quest then out[#out + 1] = { "q", l.quest, l, l.quest } end
   local o = q and l.index and q.obj and q.obj[l.index]
-  if o and OBJ_KIND[o.t] then out[#out + 1] = { OBJ_KIND[o.t], o.id, l } end
+  local kind = o and OBJ_KIND[o.t]
+  if kind and o.id then
+    out[#out + 1] = { kind, o.id, l }
+  elseif kind then -- no id of its own ("A Miner Problem", Ogre Miner slain): what counts for it
+    for _, s in ipairs(o.src or NONE) do
+      if s[1] == kind and s[2] then out[#out + 1] = { kind, s[2], l } end
+    end
+  end
   if l.starter then out[#out + 1] = { "i", l.starter, l } end
   if l.item then out[#out + 1] = { "i", l.item, l } end
 end

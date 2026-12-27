@@ -370,10 +370,26 @@ end
 -- pick up there that the npc does not offer, or that you walk off without, is missed.
 local TALK = { GOSSIP_SHOW = true, QUEST_GREETING = true, QUEST_DETAIL = true, QUEST_PROGRESS = true,
   QUEST_COMPLETE = true }
+-- A quest whose own dialog was just open is offered: once accepted, the npc's list can
+-- come back without it before the quest log has it. (Declined, it is missed when you
+-- walk off.)
+A.SHOWN_SECS = 10
+A.shown = {} -- [questId] = when its dialog was last open
 function A.Talked(event)
   if not TALK[event] or not ns.TalkedTo then return end
   local kind, id = A.Npc()
-  if kind then ns.TalkedTo(kind, id, offers(event)) end
+  if not kind then return end
+  if event == "QUEST_DETAIL" and type(GetQuestID) == "function" then
+    local qid = GetQuestID()
+    if qid then A.shown[qid] = GetTime() end
+  end
+  local offered = offers(event)
+  if offered then
+    for qid, at in pairs(A.shown) do
+      if GetTime() - at <= A.SHOWN_SECS then offered[qid] = true else A.shown[qid] = nil end
+    end
+  end
+  ns.TalkedTo(kind, id, offered)
 end
 
 local HANDLERS = {
