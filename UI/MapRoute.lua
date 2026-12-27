@@ -231,18 +231,24 @@ local function lead()
   return spot and { spot = spot, title = title } or nil
 end
 
+-- The frame level for a layer of lines on the map: over the art of the explored areas,
+-- which the client draws as pins from level 2000 up (Blizzard_WorldMap.lua:
+-- PIN_FRAME_LEVEL_MAP_EXPLORATION). A level counted from the canvas is under it.
+function MR.LayerLevel(map, canvas)
+  local fl = map.GetPinFrameLevelsManager and map:GetPinFrameLevelsManager()
+  if fl and fl.GetValidFrameLevel then
+    local ok, v = pcall(fl.GetValidFrameLevel, fl, "PIN_FRAME_LEVEL_MAP_HIGHLIGHT")
+    if ok and v then return v end
+  end
+  return (canvas:GetFrameLevel() or 1) + 1
+end
+
 local function ensureLayer(map)
   if layer then return layer end
   local canvas = map:GetCanvas()
   layer = CreateFrame("Frame", nil, canvas)
   layer:SetAllPoints(canvas)
-  local level
-  local fl = map.GetPinFrameLevelsManager and map:GetPinFrameLevelsManager()
-  if fl and fl.GetValidFrameLevel then
-    local ok, v = pcall(fl.GetValidFrameLevel, fl, "PIN_FRAME_LEVEL_MAP_HIGHLIGHT")
-    if ok then level = v end
-  end
-  layer:SetFrameLevel(level or ((canvas:GetFrameLevel() or 1) + 1))
+  layer:SetFrameLevel(MR.LayerLevel(map, canvas))
   layer.dots, layer.lines = {}, {}
   local acc = 0
   layer:SetScript("OnUpdate", function(_, elapsed)

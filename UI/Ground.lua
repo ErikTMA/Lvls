@@ -263,7 +263,7 @@ local function draw(provider)
     if not canvas then return end
     layer = CreateFrame("Frame", nil, canvas)
     layer:SetAllPoints(canvas)
-    if layer.SetFrameLevel and canvas.GetFrameLevel then layer:SetFrameLevel(canvas:GetFrameLevel() + 5) end
+    layer:SetFrameLevel(ns.MapRoute.LayerLevel(map, canvas)) -- over the explored areas' art
   end
   for _, l in ipairs(lines) do l:Hide() end
   if not on() or not GR.route or (ns.Viewer and not ns.Viewer.Shown()) then return end
