@@ -103,7 +103,8 @@ local function index(ds)
   -- A series whose predecessors lead back to the quest lists alternatives one after
   -- another (one "Heeding the Call" per druid trainer), not prerequisites: quests
   -- in such a loop need none of each other (prevLoop); a quest whose predecessor is
-  -- in one needs any one of them (prevAny = the loop's quests).
+  -- in one needs any one of them (prevAny = the loop's quests). The export gives
+  -- prevAny itself where Wowhead's chain has a step of alternatives.
   for _, q in pairs(ds.quests) do
     local seen, cur = { [q.id] = true }, q
     for _ = 1, 60 do

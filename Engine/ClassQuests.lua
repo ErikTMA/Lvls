@@ -102,6 +102,7 @@ local function graph(ds, char)
     if q.next then union(id, q.next) end
     local info = P.Info(id)
     local linked = q.prev and members[q.prev]
+    for _, p in ipairs(q.prevAny or {}) do union(id, p); linked = linked or members[p] end
     if info then
       for _, p in ipairs(info.group or {}) do union(id, p); linked = linked or members[p] end
       for _, p in ipairs(info.single or {}) do union(id, p); linked = linked or members[p] end

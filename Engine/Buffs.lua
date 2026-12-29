@@ -103,6 +103,7 @@ function B.Chain(ds, char, b)
     depth[id] = d
     local before = {}
     if q.prev then before[#before + 1] = q.prev end
+    for _, p in ipairs(q.prevAny or {}) do before[#before + 1] = p end
     for _, p in ipairs(idx[id] or {}) do before[#before + 1] = p end
     for _, p in ipairs(before) do
       walk(p, d + 1)
