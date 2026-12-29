@@ -81,8 +81,9 @@ function N.Reset() graphs = {} end
 
 -- Nodes near (x, y): the nearest, and the others up to SNAP_SLACK yards farther,
 -- nearest first, at most SNAP_MAX. Each { node, yards }. Only nodes of `comps`
--- (a set of components) when given. `snap`: instead of N.SNAP_YARDS.
-function N.Near(g, x, y, comps, snap)
+-- (a set of components) when given. `snap`: instead of N.SNAP_YARDS. `skip`: a set
+-- of nodes to leave out.
+function N.Near(g, x, y, comps, snap, skip)
   snap = snap or N.SNAP_YARDS
   local found = {}
   local best = math.huge
@@ -96,7 +97,7 @@ function N.Near(g, x, y, comps, snap)
           while i and i <= g.n do
             local nx, ny = g.X(i), g.Y(i)
             if floor(nx / CELL) ~= cx + dx or floor(ny / CELL) ~= cy + dy then break end
-            if not comps or comps[g.Comp(i)] then
+            if (not comps or comps[g.Comp(i)]) and not (skip and skip[i]) then
               local ex, ey = nx - x, ny - y
               local d = sqrt(ex * ex + ey * ey)
               if d <= snap + N.SNAP_SLACK then
@@ -120,6 +121,58 @@ function N.Near(g, x, y, comps, snap)
     out[#out + 1] = f
   end
   return out
+end
+
+-- Portals of dungeons whose inside is also in the continent's own map files: the
+-- graph walks on through the portal into a walled copy nobody can stand in. Each: the
+-- portal as a line (x1, y1)-(x2, y2) across the way in, and a spot (x, y) behind it.
+N.DOORS = {
+  [0] = {
+    { name = "Krol'dok Stronghold", x1 = -7688, y1 = -3690, x2 = -7688, y2 = -3725, x = -7676, y = -3708 },
+    { name = "Zul'Gurub", x1 = -11880, y1 = -1236, x2 = -11950, y2 = -1236, x = -11911, y = -1259 },
+  },
+  [1] = {
+    { name = "Zul'Farrak", x1 = -6789, y1 = -2870, x2 = -6789, y2 = -2915, x = -6783, y = -2894 },
+  },
+}
+N.INSIDE_MAX = 2000   -- more corners than this behind a door: the door does not close, leave it
+
+local function side(d, x, y) return (d.x2 - d.x1) * (y - d.y1) - (d.y2 - d.y1) * (x - d.x1) end
+local function through(d, ax, ay, bx, by)
+  if (side(d, ax, ay) < 0) == (side(d, bx, by) < 0) then return false end
+  local function of(x, y) return (bx - ax) * (y - ay) - (by - ay) * (x - ax) end
+  return (of(d.x1, d.y1) < 0) ~= (of(d.x2, d.y2) < 0)
+end
+
+-- The nodes behind those portals: { [node] = the door's name }. Found once per graph.
+function N.Inside(cont)
+  local g = N.Graph(cont)
+  if not g then return {} end
+  if g.inside then return g.inside end
+  local inside = {}
+  for _, d in ipairs(N.DOORS[cont] or {}) do
+    local first = N.Near(g, d.x, d.y, nil, 10)[1]
+    if first then
+      local seen, list, k = { [first[1]] = true }, { first[1] }, 1
+      while list[k] and #list <= N.INSIDE_MAX do
+        local u = list[k]
+        local ux, uy = g.X(u), g.Y(u)
+        for e = g.First(u), g.First(u + 1) - 1 do
+          local v = g.Adj(e)
+          if not seen[v] and not through(d, ux, uy, g.X(v), g.Y(v)) then
+            seen[v] = true
+            list[#list + 1] = v
+          end
+        end
+        k = k + 1
+      end
+      if #list <= N.INSIDE_MAX then
+        for _, i in ipairs(list) do inside[i] = d.name end
+      end
+    end
+  end
+  g.inside = inside
+  return inside
 end
 
 -- The lands of the graph a spot at (x, y) on continent `cont` can be on:
@@ -295,7 +348,8 @@ function N.RouteNear(cont, ax, ay, bx, by, tick, limit)
   if #starts == 0 then return pts, length, count end
   local comps = {}
   for _, t in ipairs(starts) do comps[g.Comp(t[1])] = true end
-  local near = N.Near(g, bx, by, comps, N.SHORT_YARDS)
+  -- never a place behind a dungeon's portal
+  local near = N.Near(g, bx, by, comps, N.SHORT_YARDS, N.Inside(cont))
   local best = near[1]
   if not best then return pts, length, count end
   local dx, dy = bx - ax, by - ay
